@@ -36,8 +36,8 @@ func cluster(path string, base, args []string) error {
 		return syscall.Exec(path, append(append([]string{"uc"}, base...), "exec", "-T", "perseus-iam", "node", "admin.js", "apps"), os.Environ())
 	}
 	if args[0] == "admin" {
-		if len(args) < 3 || !slices.Contains([]string{"bootstrap", "add", "reset", "register", "register-protected", "policy", "listing", "grant", "revoke"}, args[1]) {
-			return errors.New("expected admin bootstrap|add|reset|register|register-protected|policy|listing|grant|revoke and arguments")
+		if len(args) < 3 || !slices.Contains([]string{"bootstrap", "add", "reset", "register", "register-protected", "policy", "listing", "grant", "revoke", "suspend", "resume", "signout"}, args[1]) {
+			return errors.New("expected admin bootstrap|add|reset|register|register-protected|policy|listing|grant|revoke|suspend|resume|signout and arguments")
 		}
 		for _, arg := range args[2:] {
 			if strings.HasPrefix(arg, "-") {

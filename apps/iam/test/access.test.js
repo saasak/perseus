@@ -210,6 +210,73 @@ test('bootstrap, browser exchange, isolation, revocation and recovery', async (t
   admin('policy docs allowed');
   assert.equal((await verify('docs')).status, 204);
   const fresh = cookie(await login(next));
+  const registration = {
+    action: 'create-service',
+    service: 'reports',
+    domains: 'Reports.perseus.test, charts.perseus.test',
+  };
+  assert.equal((await update(other, registration)).status, 403);
+  assert.equal((await update(fresh, registration)).status, 200);
+  assert.equal((await verify('charts')).status, 204);
+  assert.equal((await update(fresh, { ...registration, domains: 'new.example.test' })).status, 400);
+  assert.equal(
+    (await update(fresh, { ...registration, service: 'reserved', domains: 'iam.perseus.test' }))
+      .status,
+    400,
+  );
+  const alias = { action: 'add-domains', service: 'second', domains: 'alias.perseus.test' };
+  assert.equal((await update(fresh, { ...alias, service: 'missing' })).status, 400);
+  assert.equal((await update(fresh, alias)).status, 200);
+  assert.equal((await verify('alias')).status, 303);
+  const dashboard = (cookie, query) => request('/?view=' + query, { cookie }).then((r) => r.text());
+  const services = await dashboard(fresh, 'services');
+  assert.match(services, /Register service/);
+  assert.doesNotMatch(services, /<(details|summary)\b/);
+  assert.match(await dashboard(fresh, 'services&item=second'), /Change to Allowed/);
+  assert.doesNotMatch(await dashboard(other, 'operators'), /Add operator|Access control/);
+  const added = await manage(fresh, 'create-service', {
+    view: 'services',
+    task: 'new',
+    service: 'studio',
+    mode: 'protected',
+    domains: 'studio.perseus.test',
+  });
+  assert.equal(location(added), '/?notice=saved&view=services&item=studio');
+  assert.equal((await verify('studio')).status, 303);
+  const operator = credentials.email;
+  const suspend = { action: 'suspend', email: operator };
+  assert.equal((await update(other, suspend)).status, 403);
+  assert.equal((await update(fresh, suspend, 'https://evil.test')).status, 403);
+  for (const action of ['suspend', 'signout', 'resume']) {
+    assert.equal((await update(fresh, { action, email })).status, 400);
+  }
+  assert.equal(
+    (await update(fresh, { action: 'grant', email: operator, service: 'second' })).status,
+    200,
+  );
+  const challenge = await verify('second');
+  const approval = await request(location(challenge).slice(origin.length), { cookie: other });
+  const ticket = new URL(location(approval));
+  const bearer = cookie(await verify('second', cookie(challenge), ticket.pathname + ticket.search));
+  assert.equal((await verify('second', bearer)).status, 204);
+  const operatorLogin = () => request('/login', { origin }, new URLSearchParams(credentials));
+  const another = cookie(await operatorLogin());
+  assert.equal((await update(fresh, suspend)).status, 200);
+  for (const token of [other, another]) {
+    assert.equal((await request('/manage', { cookie: token })).status, 401);
+  }
+  assert.equal((await verify('second', bearer)).status, 303);
+  assert.match(await dashboard(fresh, 'operators'), /Suspended/);
+  const blocked = await operatorLogin();
+  assert.match(location(blocked), /failed/);
+  assert.equal(blocked.headers.get('set-cookie'), null);
+  assert.equal((await update(fresh, { action: 'resume', email: operator })).status, 200);
+  assert.equal((await request('/manage', { cookie: other })).status, 401);
+  const restored = cookie(await operatorLogin());
+  assert.ok((await list(restored)).some((app) => app.service === 'second'));
+  assert.equal((await update(fresh, { action: 'signout', email: operator })).status, 200);
+  assert.equal((await request('/manage', { cookie: restored })).status, 401);
+  assert.ok(cookie(await operatorLogin()));
   assert.equal(
     (await request('/logout', { origin, cookie: fresh }, new URLSearchParams())).status,
     303,

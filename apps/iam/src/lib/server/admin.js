@@ -54,18 +54,25 @@ export async function administer([cmd, arg, ...rest], readPassword) {
     );
     return;
   }
-  if (cmd === 'register' || cmd === 'register-protected') {
+  if (['register', 'register-protected', 'create-service', 'add-domains'].includes(cmd)) {
+    const mode =
+      cmd === 'create-service'
+        ? rest.shift()
+        : cmd === 'register-protected'
+          ? 'protected'
+          : 'allowed';
+    check(['allowed', 'protected'].includes(mode), 'Invalid policy');
     check(
       /^[a-z][a-z0-9-]{0,62}$/.test(arg ?? '') && rest.length,
       'Expected service ID and domains',
     );
     db.exec('BEGIN IMMEDIATE');
     try {
+      const existing = db.prepare('SELECT mode FROM policies WHERE service=?').get(arg);
+      if (cmd === 'create-service') check(!existing, 'Service ID already registered');
+      if (cmd === 'add-domains') check(existing, 'Unknown service');
       // A retry or another domain must never downgrade an existing policy.
-      db.prepare('INSERT OR IGNORE INTO policies(service,mode) VALUES (?,?)').run(
-        arg,
-        cmd === 'register-protected' ? 'protected' : 'allowed',
-      );
+      db.prepare('INSERT OR IGNORE INTO policies(service,mode) VALUES (?,?)').run(arg, mode);
       if (cmd === 'register-protected') {
         check(
           db.prepare('SELECT mode FROM policies WHERE service=?').get(arg).mode === 'protected',
@@ -88,6 +95,14 @@ export async function administer([cmd, arg, ...rest], readPassword) {
     return;
   }
   check(email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 'Expected operator email');
+  if (['suspend', 'resume', 'signout'].includes(cmd)) {
+    const id = user();
+    check(!rest.length && id && id !== master, 'Expected a non-master operator');
+    if (cmd === 'suspend') db.prepare('INSERT OR IGNORE INTO suspended VALUES (?)').run(id);
+    if (cmd === 'resume') db.prepare('DELETE FROM suspended WHERE operator=?').run(id);
+    if (cmd === 'signout') db.prepare('DELETE FROM session WHERE userId=?').run(id);
+    return;
+  }
   if (cmd === 'grant' || cmd === 'revoke') {
     const [service] = rest;
     check(
@@ -129,7 +144,7 @@ export async function administer([cmd, arg, ...rest], readPassword) {
     }
     if (cmd === 'bootstrap')
       check(setting('master') === result.user.id, 'Another master already exists');
-    return;
+    return result.user.id;
   }
   check(cmd === 'reset' && user(), 'Expected reset and an existing operator');
   const hash = await hashPassword(password());

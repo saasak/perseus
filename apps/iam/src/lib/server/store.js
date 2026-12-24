@@ -68,6 +68,15 @@ async function open() {
       sid TEXT REFERENCES session(id) ON DELETE CASCADE);
     CREATE TABLE IF NOT EXISTS access (key TEXT PRIMARY KEY, host TEXT REFERENCES domains(host),
       sid TEXT REFERENCES session(id) ON DELETE CASCADE);
+    CREATE TABLE IF NOT EXISTS suspended (
+      operator TEXT PRIMARY KEY REFERENCES user(id) ON DELETE CASCADE
+    );
+    CREATE TRIGGER IF NOT EXISTS suspend_sessions AFTER INSERT ON suspended
+      BEGIN DELETE FROM session WHERE userId=NEW.operator; END;
+    -- A password check can finish after the account was suspended.
+    CREATE TRIGGER IF NOT EXISTS block_suspended_session AFTER INSERT ON session
+      WHEN EXISTS (SELECT 1 FROM suspended WHERE operator=NEW.userId)
+      BEGIN DELETE FROM session WHERE id=NEW.id; END;
     CREATE TABLE IF NOT EXISTS attempts (email TEXT PRIMARY KEY, count INTEGER, until INTEGER);
   `);
   const auth = betterAuth(options);

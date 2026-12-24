@@ -20,9 +20,14 @@ export async function POST({ request }) {
     .get(email, Date.now() + 60000);
   if (row.count > 5) error(429, 'Too many attempts. Try again in a minute.');
   const result = await auth.api.signInEmail({ body: { email, password }, asResponse: true });
-  if (!result.ok) target.searchParams.set('failed', '1');
+  const suspended = db
+    .prepare('SELECT 1 FROM suspended JOIN user ON operator=user.id WHERE email=?')
+    .get(email);
+  if (!result.ok || suspended) target.searchParams.set('failed', '1');
   else db.prepare('DELETE FROM attempts WHERE email=?').run(email);
   const headers = new Headers({ location: target.href, 'cache-control': 'no-store' });
-  for (const cookie of result.headers.getSetCookie()) headers.append('set-cookie', cookie);
+  if (result.ok && !suspended) {
+    for (const cookie of result.headers.getSetCookie()) headers.append('set-cookie', cookie);
+  }
   return new Response(null, { status: 303, headers });
 }

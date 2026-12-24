@@ -109,6 +109,26 @@ printf '%s\n' "$password" | docker run --rm -i --network none \
 unset password
 ```
 
+## Dashboard
+
+**My apps** lists the visible applications available to the signed-in operator. Only the master sees **Services** and **Operators**. Each list is searchable. Selecting an entry opens its own page, and the URL can be bookmarked.
+
+In **Services**, choose **Register service** for a new ID, or select an existing service and choose **Add domains**. New registrations default to Allowed. Select Protected during registration to require a grant immediately. Every domain added to an existing service inherits its policy and grants. Registration leaves DNS and routing unchanged. Use **Edit listing** to rename or hide the launcher link.
+
+In **Operators**, choose **Add operator**, set the initial credentials and deliver them securely. No invitation email is sent. Grant or revoke access from either the operator or the service page. Session counts reflect the last page load.
+
+- **End sessions** signs the operator out on all devices. They can sign in again.
+- **Suspend operator** ends sessions and blocks new logins. Existing grants are retained. Allowed services are still public.
+- **Restore operator** enables sign-in with the existing password. Old sessions stay invalid.
+
+These actions cannot target the master. Password recovery remains available over SSH. Existing open streams may remain active until disconnected.
+
+```sh
+pk perseus admin signout operator@example.com
+pk perseus admin suspend operator@example.com
+pk perseus admin resume operator@example.com
+```
+
 ## Service access
 
 With global ingress installed, every application request goes through `/verify`. A valid unregistered hostname is Allowed by default. Caddy still needs a matching site to serve an app. Register every hostname and alias that should be protected. IAM does no service discovery.
@@ -116,7 +136,7 @@ With global ingress installed, every application request goes through `/verify`.
 - **Allowed** is the default for new registrations. Anyone can reach the app without an IAM login. The app can still enforce its own login.
 - **Protected** requires a session and service grant. Services registered before this upgrade remain Protected.
 
-Change the policy under **Access control → Service access** or use the CLI. The setting affects all domains immediately and leaves grants intact. No Caddy reload is needed. If IAM is unavailable both modes fail closed. No URL bypasses are configured.
+Change the policy under **Services** on the selected service’s page or use the CLI. The setting affects all domains immediately and leaves grants intact. No Caddy reload is needed. If IAM is unavailable both modes fail closed. No URL bypasses are configured.
 
 ```sh
 pk -c lab perseus admin register reports reports.cluster.example.com
@@ -156,11 +176,17 @@ pk -c lab perseus admin listing solidcraft hide SolidCraft
 With a live browser session, `GET /manage` returns the signed-in operator's launcher as JSON. Master-only `POST /manage` accepts HTML form fields or JSON. Supply the exact IAM Origin and the session cookie. JSON success returns `{"ok":true}`. Example request bodies follow.
 
 ```json
-{"action":"register","service":"reports","domains":"reports.cluster.example.com"}
+{"action":"create-service","service":"reports","domains":"reports.cluster.example.com"}
+{"action":"add-domains","service":"reports","domains":"charts.cluster.example.com"}
 {"action":"policy","service":"reports","mode":"protected"}
 {"action":"listing","service":"reports","mode":"show","name":"Reports"}
 {"action":"grant","email":"operator@example.com","service":"reports"}
 {"action":"revoke","email":"operator@example.com","service":"reports"}
+{"action":"signout","email":"operator@example.com"}
+{"action":"suspend","email":"operator@example.com"}
+{"action":"resume","email":"operator@example.com"}
 ```
+
+The original `register` action still accepts a new or existing service ID. Use `create-service` to reject duplicate IDs and `add-domains` to require an existing service.
 
 The SSH CLI shares the same server-side operations and remains available independently of browser authentication.

@@ -25,6 +25,9 @@ export async function POST({ request }) {
   const cmd = field('action');
   let args;
   switch (cmd) {
+    case 'suspend':
+    case 'resume':
+    case 'signout':
     case 'add':
       args = [cmd, field('email')];
       break;
@@ -34,6 +37,20 @@ export async function POST({ request }) {
     case 'policy':
       args = [cmd, field('service'), field('mode')];
       break;
+    case 'create-service':
+    case 'add-domains': {
+      const hosts = field('domains')
+        .toLowerCase()
+        .split(/[\s,]+/)
+        .filter(Boolean);
+      args = [
+        cmd,
+        field('service'),
+        ...(cmd === 'create-service' ? [field('mode') || 'allowed'] : []),
+        ...hosts,
+      ];
+      break;
+    }
     case 'register':
       if (form.has('mode') && !['allowed', 'protected'].includes(field('mode'))) error(400);
       args = [
@@ -49,12 +66,26 @@ export async function POST({ request }) {
     default:
       error(400);
   }
+  const view = field('view');
+  let item = field('item');
+  const destination = (notice, retry = false) => {
+    const params = new URLSearchParams({ notice });
+    if (['services', 'operators'].includes(view)) {
+      params.set('view', view);
+      if (item) params.set('item', item);
+      if (retry && field('task')) params.set('task', field('task'));
+    }
+    return '/?' + params;
+  };
   try {
-    await administer(args, () => form.get('password'));
+    const created = await administer(args, () => form.get('password'));
+    if (cmd === 'add') item = created;
+    if (cmd === 'create-service') item = field('service');
   } catch {
     if (api) return json({ error: 'Invalid or conflicting values' }, { status: 400 });
-    redirect(303, '/?notice=invalid');
+    const issue = ['add', 'create-service', 'add-domains'].includes(cmd) ? cmd : 'invalid';
+    redirect(303, destination(view ? issue : 'invalid', true));
   }
   if (api) return json({ ok: true });
-  redirect(303, '/?notice=saved');
+  redirect(303, destination('saved'));
 }

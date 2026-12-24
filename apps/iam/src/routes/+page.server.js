@@ -25,7 +25,15 @@ export const load = async ({ request, url }) => {
   const admin =
     session && session.user.id === setting('master')
       ? {
-          operators: db.prepare('SELECT email FROM user ORDER BY email').all(),
+          operators: db
+            .prepare(
+              `
+            SELECT u.id, u.email, u.id=? AS master, s.operator IS NOT NULL AS suspended,
+              (SELECT count(*) FROM session WHERE userId=u.id AND expiresAt>?) AS sessions
+            FROM user u LEFT JOIN suspended s ON s.operator=u.id
+            ORDER BY master DESC, u.email`,
+            )
+            .all(setting('master'), new Date().toISOString()),
           domains: directory(),
           grants: db
             .prepare(
@@ -38,6 +46,12 @@ export const load = async ({ request, url }) => {
     apps: session ? apps(session.user.id) : [],
     admin,
     notice: url.searchParams.get('notice'),
+    view:
+      admin && ['services', 'operators'].includes(url.searchParams.get('view'))
+        ? url.searchParams.get('view')
+        : 'apps',
+    item: url.searchParams.get('item'),
+    task: url.searchParams.get('task'),
     email: session?.user.email,
     host: challenge?.host,
     id,
