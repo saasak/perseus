@@ -1,6 +1,6 @@
 # CLI contract
 
-Only a literal first argument of `perseus` selects local commands. Local help requires no installation. Unknown local commands fail without contacting uncloud. All other invocations, including no arguments, global flags and help, replace the process with `uc`. The original arguments, environment, working directory and terminal descriptors pass through. No version probe runs on this path.
+The first command `perseus` or `proseus` selects local commands. Local help requires no installation. Unknown local commands fail without contacting uncloud. All other invocations, including no arguments and help, replace the process with `uc`. The original arguments, environment, working directory and terminal descriptors pass through. No version probe runs on this path.
 
 ## Resolution and compatibility
 
@@ -11,6 +11,16 @@ Only a literal first argument of `perseus` selects local commands. Local help re
 `pk perseus doctor` exits successfully only if `uc version -o json` reports exactly `0.22.0` in `Version`. Legacy `--version` output is diagnostic only. An unknown or incompatible version blocks Perseus operations with a warning. Select a compatible installation by prepending its directory to PATH. No automatic upgrades or fallback around a conflicting PATH installation.
 
 The pinned binary's help confirms `machine init --no-dns` and experimental `dns set DOMAIN_NAME`. These commands remain passthrough. Doctor checks only the local CLI and makes no cluster changes.
+
+## IAM
+
+`pk -c NAME perseus init USER@HOST MACHINE BASE_DOMAIN [--caddy-image IMAGE@sha256:DIGEST]` creates a new cluster with global IAM ingress. Use the [new cluster procedure](IAM.md#global-ingress-and-new-clusters). Native `pk machine init` and `pk machine add` remain uncloud passthrough commands.
+
+`pk perseus bootstrap MACHINE BASE_DOMAIN [--caddy-image IMAGE@sha256:DIGEST]` deploys the [v1 bundle](../deploy/v1/compose.yaml) from the repository root. `pk perseus admin COMMAND ARGS...` runs the server-side administration command. Both require compatible uncloud and use its current context by default. Pass `--context NAME` (`-c NAME`) or `--connect ADDRESS` before or after the Perseus command. The CLI forwards these options and `--uncloud-config` directly to uc, which resolves `UNCLOUD_CONTEXT`, `UNCLOUD_CONNECT` and `UNCLOUD_CONFIG` as usual. For example, `pk perseus apps` and `pk -c lab perseus apps` select the current and lab contexts respectively. See [setup and recovery](IAM.md).
+
+## Upgrades
+
+`pk perseus upgrade [iam|caddy] [--check]` compares deployed images with the corresponding GHCR stable manifests using Docker Buildx. Specify `--check` for a read-only comparison. Without it, the CLI applies changes immediately. See [releases and upgrades](IAM.md#releases-and-upgrades).
 
 ## Configuration and bundle specification
 

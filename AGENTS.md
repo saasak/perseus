@@ -11,5 +11,5 @@ Read `README.md` and `docs/PLAN.md` before implementing. The plan is the handove
 - Keep administrative credentials server-side. Bootstrap and recovery must work over SSH without a working IAM login.
 - Pin supported dependency/image versions; verify current upstream documentation before committing to an API or CLI contract.
 - Meaningful tests for bootstrap recovery, passthrough behavior, authorization and upgrades; avoid tests that merely mirror implementation.
-- For Svelte development, first use the Svelte MCP `list-sections`, retrieve relevant documentation, and run `svelte-autofixer` until clear. Use current Svelte 5/SvelteKit practices. There is no Svelte code yet.
+- For Svelte development, first use the Svelte MCP `list-sections`, retrieve relevant documentation, and run `svelte-autofixer` until clear. Use current Svelte 5/SvelteKit practices. The IAM project lives under `apps/iam`.
 - Only publish reviewed changes on explicit request. Do not infer consent for DNS mutations, real cluster deployment or a license choice.

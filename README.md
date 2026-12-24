@@ -4,13 +4,14 @@ Perseus internally. Public name **Perseus Kluster**. CLI **`pk`**.
 
 A small layer over uncloud that bootstraps a cluster with operator identity, protected tools and optional observability. Personal-first, open-source and usable by others.
 
-The first milestone implements the Go CLI, uncloud passthrough and compatibility checks. IAM and cluster bootstrap are still planned.
+The Go CLI includes new-cluster setup, existing-cluster bootstrap, global Caddy ingress and operator administration. See [Cluster IAM and the protected demo](docs/IAM.md) for the local HTTPS test and deployment procedure. This is development software.
 
 ## Try the CLI
 
-Use Go 1.26 or later on macOS or Linux, amd64 or arm64.
+Use Go 1.26 or later on macOS or Linux, amd64 or arm64. The IAM checks also need Node 26.13.1 and npm.
 
 ```sh
+npm ci --prefix apps/iam
 make check
 make build
 pk perseus help
@@ -22,9 +23,20 @@ Run `make` or `make build` from the repository root to rebuild and install `pk` 
 
 For a local test, run `make check && make build`. To also commit and push the current branch to the public repository, invoke the [`$cp3r` skill](.agents/skills/cp3r/SKILL.md) in Codex.
 
-Only `pk perseus` is reserved. Other arguments go straight to `uc`. If `uc` is missing, doctor and passthrough download a checksum-verified private copy. An existing incompatible version keeps working for passthrough and fails doctor.
+Use `pk perseus` or its alias `pk proseus` for local commands. Other arguments go straight to `uc`. If `uc` is missing, doctor and passthrough download a checksum-verified private copy. An existing incompatible version keeps working for passthrough and fails doctor.
 
 See the [CLI contract](docs/CLI.md) and [implementation plan](docs/PLAN.md).
+
+## Updating a cluster
+
+GitHub Actions publishes tested ARM64 and AMD64 images for [IAM](https://github.com/orgs/saasak/packages/container/package/perseus-iam) and [Caddy](https://github.com/orgs/saasak/packages/container/package/perseus-caddy) on relevant pushes to main. Deployment stays under operator control.
+
+```sh
+pk perseus upgrade --check
+pk perseus upgrade iam
+```
+
+Use `pk perseus upgrade caddy` for ingress only or `pk perseus upgrade` for both. See [release and recovery details](docs/IAM.md#releases-and-upgrades) before upgrading.
 
 ## Repository and worktrees
 

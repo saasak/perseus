@@ -1,0 +1,31 @@
+services:
+  perseus-iam:
+    image: ${PK_IAM_IMAGE:-ghcr.io/saasak/perseus-iam@sha256:1a34b669e65030ba03104e7a4075d55830131fffe4485cdb82edef7046b88d56}
+    x-machines: ["${PK_MACHINE:?select a machine}"]
+    deploy:
+      replicas: 1
+      update_config:
+        order: stop-first
+    volumes:
+      - perseus-iam-data:/data
+    environment:
+      ORIGIN: https://iam.${PK_DOMAIN:?set the base domain}
+    healthcheck:
+      test: ["CMD", "node", "health.js"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    x-caddy: |
+      iam.${PK_DOMAIN} {
+        header Content-Security-Policy "frame-ancestors 'none'; base-uri 'none'"
+        @public path / /login /logout /manage /_app/*
+        handle @public {
+          reverse_proxy {{upstreams 3000}}
+        }
+        handle {
+          respond 404
+        }
+      }
+volumes:
+  perseus-iam-data:
+    external: true

@@ -20,14 +20,49 @@ func main() {
 	}
 }
 
-func run(args []string) error {
-	owned := len(args) > 0 && args[0] == "perseus"
+// Keep uc invocations intact, including flags belonging to a remote command.
+func splitArgs(raw []string) (args, flags []string, err error) {
+	for i := 0; i < len(raw); i++ {
+		arg := raw[i]
+		key, _, inline := strings.Cut(arg, "=")
+		switch {
+		case key == "--context" || key == "--connect" || key == "--uncloud-config" || key == "-c":
+			flags = append(flags, arg)
+			if !inline {
+				i++
+				if i == len(raw) {
+					if len(args) == 0 {
+						return nil, nil, nil
+					}
+					return nil, nil, fmt.Errorf("missing value for %s", key)
+				}
+				flags = append(flags, raw[i])
+			}
+		case strings.HasPrefix(arg, "-c"):
+			flags = append(flags, arg)
+		case len(args) == 0 && arg != "perseus" && arg != "proseus":
+			return nil, nil, nil
+		case arg == "--":
+			return append(args, raw[i+1:]...), flags, nil
+		default:
+			args = append(args, arg)
+		}
+	}
+	return args, flags, nil
+}
+
+func run(raw []string) error {
+	args, flags, err := splitArgs(raw)
+	if err != nil {
+		return err
+	}
+	owned := len(args) > 0
 	if owned {
 		switch {
 		case len(args) == 1, len(args) == 2 && (args[1] == "help" || args[1] == "--help" || args[1] == "-h"):
-			fmt.Println("Perseus Kluster\n\n  pk perseus doctor    Locate or install uc and check compatibility\n  pk [arguments...]    Run uc unchanged")
+			fmt.Println("Perseus Kluster\n\n  Global options: -c, --context NAME or --connect ADDRESS (defaults to uc settings)\n  pk perseus doctor    Locate or install uc and check compatibility\n  pk perseus init USER@HOST MACHINE BASE_DOMAIN [--caddy-image IMAGE@sha256:DIGEST]    Create a cluster with IAM and global ingress\n  pk perseus bootstrap MACHINE BASE_DOMAIN [--caddy-image IMAGE@sha256:DIGEST]    Deploy IAM and optionally global ingress\n  pk perseus upgrade [iam|caddy] [--check]    Check or install stable images\n  pk perseus protect SERVICE    Require sign-in and a grant\n  pk perseus allow SERVICE      Allow anonymous access\n  pk perseus apps    List registered apps\n  pk perseus admin listing SERVICE show|hide NAME    Edit launcher entry\n  pk perseus admin COMMAND ARGS...    Manage IAM over uc exec\n  pk [arguments...]    Run uc unchanged")
 			return nil
-		case len(args) == 2 && args[1] == "doctor":
+		case len(args) == 2 && args[1] == "doctor", args[1] == "upgrade", args[1] == "init", args[1] == "bootstrap", args[1] == "admin", len(args) == 2 && args[1] == "apps", len(args) == 3 && (args[1] == "protect" || args[1] == "allow"):
 		default:
 			return errors.New("unknown Perseus command or arguments, see pk perseus help")
 		}
@@ -40,11 +75,14 @@ func run(args []string) error {
 		if err := checkVersion(path); err != nil {
 			return err
 		}
+		if args[1] != "doctor" {
+			return cluster(path, flags, args[1:])
+		}
 		fmt.Printf("uc %s compatible (%s)\n", version, path)
 		return nil
 	}
 	// Replace this process so terminal state, signals and status belong to uc.
-	return syscall.Exec(path, append([]string{"uc"}, args...), os.Environ())
+	return syscall.Exec(path, append([]string{"uc"}, raw...), os.Environ())
 }
 
 func resolve() (string, error) {

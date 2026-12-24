@@ -1,6 +1,6 @@
 # Perseus handover and implementation plan
 
-Discussion snapshot: 24 December 2026. The [CLI contract](CLI.md) records milestone 1 decisions made after the discussion. IAM remains unimplemented.
+Discussion snapshot: 24 December 2026. The [CLI contract](CLI.md) records milestone 1 decisions made after the discussion. The [IAM runbook](IAM.md) records the current implementation and its limits.
 
 ## Vision and boundaries
 
@@ -9,12 +9,12 @@ Perseus Kluster (`pk`) wraps uncloud to initialise and maintain its own cluster 
 ## Decisions and requirements
 
 - One monorepo, separate deliverables. Go CLI was the recommended direction; SvelteKit + Better Auth + SQLite for Cluster IAM is the chosen stack. Shell is appropriate for a tiny binary installer, not the orchestration core.
-- CLI name `pk`. Pass through to `uc` for everything not strictly related to IAM and Perseus-owned components. Preserve arguments, interactive input, output, signals and exit codes. Reserve a clear namespace to avoid upstream command collisions; exact command names are not decided.
-- Install a compatible `uc` if missing. If already installed but incompatible, warn and do not overwrite. Decide how to handle operations whose compatibility cannot be guaranteed; never silently upgrade the user's installation.
+- CLI name `pk`. Pass through to `uc` for everything not strictly related to IAM and Perseus-owned components. Preserve arguments, interactive input, output, signals and exit codes. Reserve a clear namespace to avoid upstream command collisions; the reserved namespace is `pk perseus`.
+- Install a compatible `uc` if missing. If already installed but incompatible, warn and do not overwrite. Block owned operations on unverified versions and keep passthrough available; never silently upgrade the user's installation.
 - The wrapper installs IAM on the first cluster machine. Persistent SQLite data must survive redeployments. SQLite is single-instance here; do not imply automatic failover.
 - Bootstrap a master operator through a command inside the cluster. SSH-based recovery must not depend on IAM, browser authentication or public DNS working.
 - Cluster IAM handles identities, sessions, JIT account creation and explicit service-access grants. JIT provisioning is not automatic privilege assignment. A custom identity-provider project is outside this project's current scope; its eventual trust contract remains open.
-- Register services with stable IDs and one or more domains. Assign service access to identities; groups may be added when justified. Caddy consults IAM for access decisions.
+- Register services with stable IDs and one or more domains. Assign service access to identities; groups may be added when justified. Caddy checks every managed app request through IAM. New services default to Allowed. Protected services require explicit grants. The dashboard and CLI change the policy without reloading Caddy.
 - Protect Studio, Mailpit, observability and otherwise unauthenticated tools such as Solidcraft. Authentication alone does not give a downstream app a usable internal identity unless it supports that integration.
 - Login and authentication callback routes must remain reachable without recursively requiring IAM authentication. Define an explicit policy for outages and revocation latency.
 - Prefer native uncloud configuration and deployment conventions over forking uncloud or building a second scheduler. A thin CLI executing supported `uc` commands is the initial recommendation, not an embedded copy of its internals.
@@ -93,11 +93,11 @@ Expose a stable registration contract for application deployments. Document cred
 
 ## Unanswered questions
 
-- Default domain mode, DNS-provider automation, private/NAT versus public ingress, and ongoing DNS reconciliation.
-- Bootstrap mechanism, master recovery and whether master implicitly accesses every service.
+- External wildcard DNS is the first mode. Provider automation and private ingress remain open.
+- Existing-context deployment, SSH recovery and explicit grants for the master are implemented. A single-machine deployment was verified with Solidcraft.
 - Identity-provider trust contract and how JIT provisioning will integrate while that provider is a separate project.
-- Cross-domain login flow, cookie/session strategy, required login factors, machine credentials and revocation latency.
-- Registration authentication/authorization contract, header trust and API protection boundaries.
+- Additional login factors, machine credentials and handling long-lived streams after revocation.
+- Automated registration credentials and per-application API protection boundaries.
 - Rootprint deployment shape, telemetry credentials and whether it is per-cluster.
 - Backup target, retention, recovery time and upgrade/rollback policy; data migrations may prevent simple image rollback.
 - Open-source license and public release process.

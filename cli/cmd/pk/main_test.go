@@ -37,6 +37,61 @@ func TestCLI(t *testing.T) {
 		cmd.Env = []string{"PATH=" + dir, "XDG_DATA_HOME=" + dir}
 		return cmd
 	}
+	t.Run("admin forwards secret only on stdin", func(t *testing.T) {
+		write(`if [ "$*" = "version -o json" ]; then echo '{"Version":"0.22.0"}'; exit; fi
+[ "$*" = "--context lab exec -T perseus-iam node admin.js reset admin@example.test" ] || exit 5
+IFS= read -r password
+[ "$password" = "sample test input" ] || exit 6
+exit 39`)
+		cmd := command("--context", "lab", "perseus", "admin", "reset", "admin@example.test")
+		cmd.Stdin = strings.NewReader("sample test input\n")
+		out, err := cmd.CombinedOutput()
+		if err == nil || cmd.ProcessState.ExitCode() != 39 || len(out) != 0 {
+			t.Fatalf("admin: %v output=%q", err, out)
+		}
+	})
+	t.Run("service policies", func(t *testing.T) {
+		write(`if [ "$*" = "version -o json" ]; then echo '{"Version":"0.22.0"}'; exit; fi
+printf '%s' "$*"`)
+		for action, mode := range map[string]string{"allow": "allowed", "protect": "protected"} {
+			out, err := command("perseus", action, "reports", "--context", "lab").CombinedOutput()
+			if err != nil || string(out) != "--context lab exec -T perseus-iam node admin.js policy reports "+mode {
+				t.Fatalf("%v %s", err, out)
+			}
+			if command("perseus", action).Run() == nil {
+				t.Fatal("missing service accepted")
+			}
+		}
+	})
+	t.Run("uc selection", func(t *testing.T) {
+		write(`if [ "$*" = "version -o json" ]; then echo '{"Version":"0.22.0"}'; exit; fi
+printf '%s|%s|' "$UNCLOUD_CONTEXT" "$UNCLOUD_CONNECT"
+printf '<%s>' "$@"`)
+		for _, tc := range []struct {
+			args                     []string
+			context, connect, prefix string
+		}{
+			{[]string{"perseus", "apps"}, "", "", ""},
+			{[]string{"-c", "lab", "proseus", "apps"}, "", "", "<-c><lab>"},
+			{[]string{"perseus", "--connect=ssh://me@pi", "apps"}, "", "", "<--connect=ssh://me@pi>"},
+			{[]string{"perseus", "apps", "--connect", "unix:///my socket"}, "", "", "<--connect><unix:///my socket>"},
+			{[]string{"perseus", "apps"}, "lab", "", ""},
+			{[]string{"perseus", "apps"}, "", "ssh://pi", ""},
+		} {
+			cmd := command(tc.args...)
+			cmd.Env = append(cmd.Env, "UNCLOUD_CONTEXT="+tc.context, "UNCLOUD_CONNECT="+tc.connect)
+			out, err := cmd.CombinedOutput()
+			if err != nil || string(out) != tc.context+"|"+tc.connect+"|"+tc.prefix+"<exec><-T><perseus-iam><node><admin.js><apps>" {
+				t.Fatalf("%v: %v %s", tc.args, err, out)
+			}
+		}
+	})
+	t.Run("proseus alias", func(t *testing.T) {
+		out, err := command("proseus", "help").CombinedOutput()
+		if err != nil || !bytes.Contains(out, []byte("Perseus Kluster")) {
+			t.Fatalf("%v %s", err, out)
+		}
+	})
 	t.Run("interactive", func(t *testing.T) {
 		write(`printf 'ready\n'
 IFS= read -r line

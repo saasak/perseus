@@ -1,0 +1,150 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strings"
+	"syscall"
+)
+
+// Multi-platform release v1.1.1. Keep existing clusters opt-in.
+const defaultCaddyImage = "ghcr.io/saasak/perseus-caddy@sha256:0b8c93f055751dd06bbc28935e534e6d3401d00aa11e5e0561070b0ba900decd"
+const globalConfig = "deploy/caddy/global.Caddyfile"
+
+var imagePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.:/_-]*@sha256:[0-9a-f]{64}$`)
+
+const bundle = "deploy/v1/compose.yaml"
+const volume = "perseus-iam-data"
+
+var namePattern = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+var domainPattern = regexp.MustCompile("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]{2,63}$")
+
+func cluster(path string, base, args []string) error {
+	if args[0] == "upgrade" {
+		return (upgrader{path, base}).run(args[1:])
+	}
+	if args[0] == "protect" || args[0] == "allow" {
+		mode := map[string]string{"allow": "allowed", "protect": "protected"}[args[0]]
+		args = []string{"admin", "policy", args[1], mode}
+	}
+	if args[0] == "apps" {
+		return syscall.Exec(path, append(append([]string{"uc"}, base...), "exec", "-T", "perseus-iam", "node", "admin.js", "apps"), os.Environ())
+	}
+	if args[0] == "admin" {
+		if len(args) < 3 || !slices.Contains([]string{"bootstrap", "add", "reset", "register", "register-protected", "policy", "listing", "grant", "revoke"}, args[1]) {
+			return errors.New("expected admin bootstrap|add|reset|register|register-protected|policy|listing|grant|revoke and arguments")
+		}
+		for _, arg := range args[2:] {
+			if strings.HasPrefix(arg, "-") {
+				return errors.New("unexpected admin flag")
+			}
+		}
+		if slices.Contains([]string{"bootstrap", "add", "reset"}, args[1]) {
+			if len(args) != 3 {
+				return errors.New("expected a single email argument and the password on stdin")
+			}
+			if info, err := os.Stdin.Stat(); err != nil || info.Mode()&os.ModeCharDevice != 0 {
+				return errors.New("supply the password through a pipe, never as an argument")
+			}
+		}
+		argv := append(base, "exec", "-T", "perseus-iam", "node", "admin.js")
+		return syscall.Exec(path, append(append([]string{"uc"}, argv...), args[1:]...), os.Environ())
+	}
+	fresh := args[0] == "init"
+	var target, image string
+	if fresh {
+		if len(args) < 2 || args[1] == "" || strings.HasPrefix(args[1], "-") {
+			return errors.New("expected init USER@HOST MACHINE BASE_DOMAIN [--caddy-image IMAGE@sha256:DIGEST]")
+		}
+		target, args = args[1], args[1:]
+		// machine init uses a local context flag. Avoid falling through to an
+		// unrelated current context on the following volume and deploy calls.
+		if !slices.ContainsFunc(base, func(s string) bool {
+			return s == "--context" || strings.HasPrefix(s, "--context=") || strings.HasPrefix(s, "-c")
+		}) {
+			return errors.New("use -c NAME to select the new cluster context")
+		}
+	}
+	if fresh && len(args) == 3 {
+		image = defaultCaddyImage
+	} else if len(args) == 5 && args[3] == "--caddy-image" {
+		image, args = args[4], args[:3]
+		if !imagePattern.MatchString(image) {
+			return errors.New("pin the Caddy image by SHA-256 digest")
+		}
+	}
+	if image != "" {
+		if _, err := os.Stat(globalConfig); err != nil {
+			return err
+		}
+	}
+	if len(args) != 3 || !namePattern.MatchString(args[1]) || !domainPattern.MatchString(args[2]) || len(args[2]) > 248 {
+		return errors.New("expected bootstrap MACHINE BASE_DOMAIN")
+	}
+	if _, err := os.Stat(bundle); err != nil {
+		return fmt.Errorf("run from the Perseus checkout root: %w", err)
+	}
+	machine, domain := args[1], args[2]
+	command := func(a ...string) *exec.Cmd {
+		cmd := exec.Command(path, append(base, a...)...)
+		cmd.Stderr = os.Stderr
+		return cmd
+	}
+	interactive := func(a ...string) error {
+		cmd := command(a...)
+		cmd.Env = append(os.Environ(), "UNCLOUD_AUTO_CONFIRM=false")
+		cmd.Stdin, cmd.Stdout = os.Stdin, os.Stdout
+		return cmd.Run()
+	}
+	if fresh {
+		if err := interactive("machine", "init", target, "--name", machine, "--no-caddy", "--no-dns", "--version", version); err != nil {
+			return fmt.Errorf("machine init: %w", err)
+		}
+		fmt.Println("Machine initialised. For recovery, inspect storage and use perseus bootstrap instead of repeating init.")
+	}
+	raw, err := command("machine", "ls", "-o", "json").Output()
+	if err != nil {
+		return fmt.Errorf("read machines: %w", err)
+	}
+	var machines []struct{ Name, State string }
+	if err = json.Unmarshal(raw, &machines); err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(machines, func(m struct{ Name, State string }) bool { return m.Name == machine && m.State == "Up" }) {
+		return errors.New("selected machine is missing or unavailable")
+	}
+	// A missing disk may mean data loss. Creation is a separate first-run action.
+	names, err := command("volume", "ls", "-q", "--machine", machine).Output()
+	if err != nil {
+		return fmt.Errorf("inspect IAM volume: %w", err)
+	}
+	if !slices.Contains(strings.Fields(string(names)), volume) {
+		if !fresh {
+			return fmt.Errorf("missing %s on %s. Verify storage before creating a new volume", volume, machine)
+		}
+		if err := interactive("volume", "create", volume, "--machine", machine); err != nil {
+			return fmt.Errorf("create IAM volume: %w", err)
+		}
+	}
+	deploy := command("deploy", "-f", bundle, "perseus-iam")
+	deploy.Env = append(os.Environ(), "PK_MACHINE="+machine, "PK_DOMAIN="+domain, "UNCLOUD_AUTO_CONFIRM=false")
+	deploy.Stdin, deploy.Stdout = os.Stdin, os.Stdout
+	if err := deploy.Run(); err != nil {
+		return fmt.Errorf("deploy IAM: %w", err)
+	}
+	if err := command("exec", "-T", "perseus-iam", "node", "health.js").Run(); err != nil {
+		return fmt.Errorf("IAM health check failed: %w", err)
+	}
+	if image != "" {
+		if err := interactive("caddy", "deploy", "--image", image, "--caddyfile", globalConfig); err != nil {
+			return fmt.Errorf("IAM healthy but global ingress deployment failed: %w", err)
+		}
+	}
+	fmt.Println("IAM healthy. Use pk perseus admin bootstrap EMAIL with the same cluster options and password on stdin.")
+	return nil
+}
