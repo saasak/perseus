@@ -4,7 +4,7 @@ IAM uses a single SQLite database without automatic failover. The local demo use
 
 ## Local verification
 
-From the checkout root, use Node 26.13.1 with npm, Python 3, Go 1.26+, Docker Compose, curl and OpenSSL.
+From the checkout root, use Node 26.13.1 with npm, Python 3, Go 1.27.5+, Docker Compose, curl and OpenSSL.
 
 ```sh
 npm ci --prefix apps/iam
@@ -17,6 +17,8 @@ The first suite starts the built SvelteKit handler against a temporary database 
 ## Global ingress and new clusters
 
 The [image source](../deploy/caddy/) pins Caddy 2.11.9, uncloud storage and Cloudflare DNS. A small Caddyfile adapter patch prepends the named route selected by `perseus_iam` to each HTTP server after site sorting. The [global configuration](../deploy/caddy/global.Caddyfile) sends requests to IAM before generated ports and custom sites. A missing named route rejects the configuration. Review the patch and rerun the HTTP and HTTPS tests whenever Caddy changes.
+
+The Docker build uses the checked-in Go dependency graph. Its preparation script patches disposable copies of Caddy and uncloud. Only the Unix socket connector is needed for storage. Omitting SSH and TCP keeps the machine daemon and registry out of the proxy. To audit the actual build, copy `deploy/caddy` to a temporary directory, run `sh prepare.sh` there and use `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 govulncheck .`. Keep both upstream module checksums in `go.sum` when refreshing dependencies.
 
 Build locally with `make build-caddy`. To release from a trusted checkout, authenticate Docker to GHCR and use a multi-platform Buildx builder with `make publish-caddy CADDY_RELEASE=2.11.9-pk.1` (example tag). This pushes an ARM64 and AMD64 manifest to `ghcr.io/saasak/perseus-caddy`. Set the package visibility to public for anonymous pulls or provide registry credentials to every machine. Use the published **index digest** from the final inspect output. Never substitute the local image ID.
 
@@ -100,7 +102,7 @@ From a computer with SSH access to the cluster, choose a new local filename.
 pk -c lab perseus backup lab-iam.pk
 ```
 
-This saves a consistent SQLite snapshot on the computer running `pk`. It includes operators, password hashes, grants, policies, listings and authentication secrets. Back up application data, DNS and Caddy separately. The file is owner-only and **unencrypted**. Store it on an encrypted disk. The checksum detects damage but cannot prove who made the file. Restore only trusted backups.
+This saves a consistent SQLite snapshot on the computer running `pk`. It includes operators, password hashes, grants, policies and listings. New exports and pre-restore copies exclude the signing secret and temporary login data. Older exports may contain both. Use an up-to-date CLI to restore either format. Back up application data, DNS and Caddy separately. The file is owner-only and **unencrypted**. Store it on an encrypted disk. The checksum detects damage but cannot prove who made the file. Restore only trusted backups.
 
 ### Restore a snapshot
 

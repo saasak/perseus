@@ -113,7 +113,13 @@ def exercise(root, env):
     pk('admin', 'grant', EMAIL, APP)
     pk('admin', 'listing', APP, 'show', 'Reports')
     archive = root / 'my backup.pk'
+    with sqlite3.connect(env['PK_DATABASE']) as db:
+        secret = db.execute("SELECT value FROM settings WHERE key='secret'").fetchone()[0]
+        token = db.execute("SELECT token FROM session").fetchone()[0]
     pk('backup', archive)
+    for value in (secret, token, password):
+        assert value.encode() not in archive.read_bytes()
+    assert request('/manage', cookie=old)[0] == 200
     assert archive.stat().st_mode & 0o777 == 0o600
     pk('allow', APP)
     pk('admin', 'revoke', EMAIL, APP)
@@ -147,6 +153,8 @@ def exercise(root, env):
         assert db.execute('SELECT service FROM grants').fetchall() == [(APP,)]
         assert db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
     assert len(list(root.glob('pre-restore-*.pk'))) == 2
+    for rescue in root.glob('pre-restore-*.pk'):
+        assert secret.encode() not in rescue.read_bytes()
     assert request('/manage', cookie=old)[0] == 401
     assert request('/manage', cookie=active)[0] == 401
     assert not request('/login', new)[1]

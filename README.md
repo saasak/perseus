@@ -10,7 +10,7 @@ The Go CLI includes new-cluster setup, existing-cluster bootstrap, global Caddy 
 
 ## Try the CLI
 
-Use Go 1.26 or later on macOS or Linux, amd64 or arm64. The IAM checks also need Node 26.13.1, npm and Python 3.
+Use Go 1.27.5 or later on macOS or Linux, amd64 or arm64. The IAM checks also need Node 26.13.1, npm and Python 3.
 
 ```sh
 npm ci --prefix apps/iam

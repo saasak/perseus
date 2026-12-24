@@ -32,7 +32,8 @@ function validate(db, schema, requireMaster) {
   check(!db.prepare(`PRAGMA ${schema}.foreign_key_check`).get(), 'Broken foreign keys');
   const setting = (key) =>
     db.prepare(`SELECT value FROM ${schema}.settings WHERE key=?`).get(key)?.value;
-  check(setting('origin') === origin && setting('secret'), 'Wrong IAM origin or missing secret');
+  check(setting('origin') === origin, 'Wrong IAM origin');
+  if (schema === 'main') check(setting('secret'), 'Missing destination secret');
   if (requireMaster) {
     check(
       db
@@ -63,9 +64,16 @@ async function snapshot(path, requireMaster) {
   } finally {
     reader.close();
   }
-  const copy = new DatabaseSync(path, { readOnly: true });
+  const copy = new DatabaseSync(path);
   try {
     validate(copy, 'main', requireMaster);
+    // Restore keeps the destination secret and invalidates every session.
+    // Remove those records from the copy, including residual bytes in free pages.
+    copy.exec('PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; BEGIN');
+    for (const table of ephemeral) copy.exec(`DELETE FROM "${table}"`);
+    copy.exec(`DELETE FROM settings WHERE key IN ('secret','bootstrapEmail');
+      COMMIT; VACUUM`);
+    check(copy.prepare('PRAGMA integrity_check').get().integrity_check === 'ok', 'Invalid snapshot');
   } finally {
     copy.close();
   }

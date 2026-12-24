@@ -4,6 +4,12 @@
 !.env.example
 *.pk
 .pk-backup-*
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite3
+*.sqlite3-*
 *.sqlite
 *.sqlite-*
 *.db

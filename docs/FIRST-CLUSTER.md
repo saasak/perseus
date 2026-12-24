@@ -8,7 +8,7 @@ For this example, point `iam.lab.example.com` at the server’s public IP and fo
 
 ## 2. Install pk on your laptop
 
-You’ll need Git, Make and Go 1.26 or newer. If you already have the repo, run the last three commands from its root.
+You’ll need Git, Make and Go 1.27.5 or newer. If you already have the repo, run the last three commands from its root.
 
 ```sh
 git clone https://github.com/saasak/perseus.git
@@ -59,4 +59,4 @@ Save a copy on your laptop. Choose a new filename each time.
 pk -c lab perseus backup lab-iam.pk
 ```
 
-The file contains password hashes and secrets. Keep it on encrypted storage. See [how to restore IAM](IAM.md#back-up-and-restore-iam).
+The file contains password hashes and operator details. Keep it on encrypted storage. See [how to restore IAM](IAM.md#back-up-and-restore-iam).
