@@ -79,8 +79,7 @@ export async function POST({ request }) {
   };
   try {
     const created = await administer(args, () => form.get('password'));
-    if (cmd === 'add') item = created;
-    if (cmd === 'create-service') item = field('service');
+    if (cmd === 'add' || cmd === 'create-service') item = created;
   } catch {
     if (api) return json({ error: 'Invalid or conflicting values' }, { status: 400 });
     const issue = ['add', 'create-service', 'add-domains'].includes(cmd) ? cmd : 'invalid';

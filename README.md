@@ -6,6 +6,8 @@ A small layer over uncloud that bootstraps a cluster with operator identity, pro
 
 The Go CLI includes new-cluster setup, existing-cluster bootstrap, global Caddy ingress and operator administration. See [Cluster IAM and the protected demo](docs/IAM.md) for the local HTTPS test and deployment procedure. This is development software.
 
+**[Start a cluster and create your first operator](docs/FIRST-CLUSTER.md)**
+
 ## Try the CLI
 
 Use Go 1.26 or later on macOS or Linux, amd64 or arm64. The IAM checks also need Node 26.13.1 and npm.

@@ -17,7 +17,6 @@ compose up --build -d
 admin() { compose exec -T iam node admin.js "$@"; }
 openssl rand -hex 24 | tr -d "\n" > "$tmp/password"
 admin bootstrap admin@example.test < "$tmp/password"
-admin register demo demo.perseus.test
 compose cp gateway:/data/caddy/pki/authorities/local/root.crt "$tmp/ca.pem"
 iam=https://iam.perseus.test
 demo=https://demo.perseus.test
@@ -38,7 +37,7 @@ expect 404 "$iam/verify"
 expect 404 "$iam/api/auth/sign-up/email"
 expect 200 "$demo/api/private" -H 'X-Perseus-Operator: forged'
 if grep -q forged "$tmp/body"; then exit 1; fi
-admin policy demo protected
+admin policy demo.perseus.test protected
 expect 200 http://127.0.0.1:8083/.uncloud-verify
 expect 401 http://127.0.0.1:8083/ -H 'Host: demo.perseus.test'
 compose exec -T gateway caddy reload --force --config /etc/caddy/Caddyfile
@@ -54,7 +53,7 @@ expect 303 "$iam/login" -d "request=${login##*=}" -H "Origin: $iam" -d 'email=ad
 expect 403 "$login"
 expect 200 "$iam/"
 grep -q 'Access control' "$tmp/body"
-expect 303 "$iam/manage" -H "Origin: $iam" -d 'action=grant&email=admin@example.test&service=demo'
+expect 303 "$iam/manage" -H "Origin: $iam" -d 'action=grant&email=admin@example.test&service=demo.perseus.test'
 [ "$(location)" = '/?notice=saved' ]
 expect 303 "$login"
 callback=$(location)
@@ -66,9 +65,9 @@ if grep -q forged "$tmp/body"; then exit 1; fi
 compose up -d --force-recreate iam
 expect 200 "$demo/" --retry 5 --retry-all-errors --retry-delay 1
 compose exec -T iam node health.js
-admin revoke admin@example.test demo
+admin revoke admin@example.test demo.perseus.test
 expect 403 "$demo/"
-expect 303 "$iam/manage" -H "Origin: $iam" -d 'action=policy&service=demo&mode=allowed'
+expect 303 "$iam/manage" -H "Origin: $iam" -d 'action=policy&service=demo.perseus.test&mode=allowed'
 expect 200 "$demo/"
 compose stop iam
 expect 502 "$demo/"

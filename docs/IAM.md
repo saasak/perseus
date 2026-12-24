@@ -79,8 +79,8 @@ Create the master separately. Use Bash or zsh with tracing disabled. Supply pass
 read -rs password
 printf '%s\n' "$password" | pk -c lab perseus admin bootstrap admin@example.com
 unset password
-pk -c lab perseus admin register-protected solidcraft 3d.cluster.example.com
-pk -c lab perseus admin grant admin@example.com solidcraft
+pk -c lab perseus protect 3d.cluster.example.com
+pk -c lab perseus admin grant admin@example.com 3d.cluster.example.com
 ```
 
 Sign in at `https://iam.cluster.example.com` and check the grant. Registration does not publish an application or change DNS. **Only deploy this template after verifying the global gate on every ingress machine.** It contains no local IAM check. To deploy the [Solidcraft route](../deploy/v1/solidcraft.yaml), set `PK_SOLIDCRAFT_IMAGE` to the verified image reference including its SHA-256 digest. Check the existing service for mounts and custom settings before using this stateless template. It targets the uncloud service named `solidcraft`.
@@ -113,7 +113,7 @@ unset password
 
 **My apps** lists the visible applications available to the signed-in operator. Only the master sees **Services** and **Operators**. Each list is searchable. Selecting an entry opens its own page, and the URL can be bookmarked.
 
-In **Services**, choose **Register service** for a new ID, or select an existing service and choose **Add domains**. New registrations default to Allowed. Select Protected during registration to require a grant immediately. Every domain added to an existing service inherits its policy and grants. Registration leaves DNS and routing unchanged. Use **Edit listing** to rename or hide the launcher link.
+In **Services**, choose **Register service** and enter the hostnames. The first hostname becomes the ID unless you specify one. To add an alias, select an existing service and choose **Add domains**. New registrations default to Allowed. Select Protected during registration to require a grant immediately. Every domain added to an existing service inherits its policy and grants. Registration leaves DNS and routing unchanged. Use **Edit listing** to rename or hide the launcher link.
 
 In **Operators**, choose **Add operator**, set the initial credentials and deliver them securely. No invitation email is sent. Grant or revoke access from either the operator or the service page. Session counts reflect the last page load.
 
@@ -139,13 +139,22 @@ With global ingress installed, every application request goes through `/verify`.
 Change the policy under **Services** on the selected service’s page or use the CLI. The setting affects all domains immediately and leaves grants intact. No Caddy reload is needed. If IAM is unavailable both modes fail closed. No URL bypasses are configured.
 
 ```sh
-pk -c lab perseus admin register reports reports.cluster.example.com
-pk -c lab perseus protect reports
-pk -c lab perseus allow reports
+pk -c lab perseus protect reports.cluster.example.com
+pk -c lab perseus admin grant admin@example.com reports.cluster.example.com
+pk -c lab perseus allow reports.cluster.example.com
 pk -c lab perseus apps
 ```
 
-For a private service use `register-protected` from the start to avoid an anonymous access window. Adding domains with `register` preserves the existing mode. Allowed requests perform one prepared lookup in the local SQLite file without loading user sessions.
+The first `protect` registers the hostname as Protected in one transaction. Use a hostname without a scheme, port or path. Any alias or the service ID works for policy changes, grants, revocations and listings. An unknown hostname is already Allowed, so `allow` leaves it unregistered.
+
+To group two new hostnames under a short ID, run
+
+```sh
+pk -c lab perseus protect charts.cluster.example.com --service charts
+pk -c lab perseus protect graphs.cluster.example.com --service charts
+```
+
+If the group is Allowed, protect it first. You can also add aliases under **Services → Add domains**. Adding domains with `register` preserves the existing mode. Allowed requests perform one prepared lookup in the local SQLite file without loading user sessions.
 
 ## Access contract
 

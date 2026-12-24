@@ -92,18 +92,12 @@
     {#if isService}
       {@render fields('create-service')}
       <p>Register an existing Caddy site. DNS and routing stay unchanged.</p>
-      <label
-        >Service ID
-        <input
-          name="service"
-          required
-          maxlength="63"
-          pattern="[a-z][a-z0-9\-]*"
-          placeholder="reports"
-        />
-        <small>Start with a lowercase letter. Use lowercase letters, digits and hyphens.</small>
-      </label>
       {@render domains()}
+      <label
+        >Service ID (optional)
+        <input name="service" maxlength="63" pattern="[a-z][a-z0-9\-]*" placeholder="reports" />
+        <small>Leave blank to use the first hostname.</small>
+      </label>
       <label
         >Access
         <select name="mode">

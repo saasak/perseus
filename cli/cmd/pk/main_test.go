@@ -53,6 +53,10 @@ exit 39`)
 	t.Run("service policies", func(t *testing.T) {
 		write(`if [ "$*" = "version -o json" ]; then echo '{"Version":"0.22.0"}'; exit; fi
 printf '%s' "$*"`)
+		out, err := command("-c", "lab", "perseus", "protect", "stats.example.com", "--service", "reports").CombinedOutput()
+		if err != nil || string(out) != "-c lab exec -T perseus-iam node admin.js register-protected reports stats.example.com" {
+			t.Fatalf("%v %s", err, out)
+		}
 		for action, mode := range map[string]string{"allow": "allowed", "protect": "protected"} {
 			out, err := command("perseus", action, "reports", "--context", "lab").CombinedOutput()
 			if err != nil || string(out) != "--context lab exec -T perseus-iam node admin.js policy reports "+mode {

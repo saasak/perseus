@@ -20,6 +20,13 @@ export async function administer([cmd, arg, ...rest], readPassword) {
   const email = arg?.toLowerCase();
   const user = () => db.prepare('SELECT id FROM user WHERE email=?').get(email)?.id;
   const master = setting('master');
+  const normalize = (host) => host?.toLowerCase().replace(/\.$/, '');
+  const resolve = (target) => {
+    const host = normalize(target);
+    if (!validHost(host)) return target;
+    return db.prepare('SELECT service FROM domains WHERE host=?').get(host)?.service ?? host;
+  };
+  if (['listing', 'policy', 'add-domains'].includes(cmd)) arg = resolve(arg);
   if (cmd === 'apps') {
     console.log(JSON.stringify(directory()));
     return;
@@ -48,11 +55,15 @@ export async function administer([cmd, arg, ...rest], readPassword) {
       rest.length === 1 && ['allowed', 'protected'].includes(mode),
       'Expected allowed or protected',
     );
-    check(
-      db.prepare('UPDATE policies SET mode=? WHERE service=?').run(mode, arg).changes === 1,
-      'Unknown service',
-    );
-    return;
+    const updated = db.prepare('UPDATE policies SET mode=? WHERE service=?').run(mode, arg);
+    if (updated.changes) return;
+    check(validHost(arg), 'Unknown service');
+    check('https://' + arg !== origin, 'Reserved domain');
+    if (mode === 'allowed') return; // Unregistered hosts are already public.
+    // Register the host and its protected policy together, like the dashboard.
+    cmd = 'create-service';
+    rest = [mode, arg];
+    arg = '';
   }
   if (['register', 'register-protected', 'create-service', 'add-domains'].includes(cmd)) {
     const mode =
@@ -62,10 +73,12 @@ export async function administer([cmd, arg, ...rest], readPassword) {
           ? 'protected'
           : 'allowed';
     check(['allowed', 'protected'].includes(mode), 'Invalid policy');
-    check(
-      /^[a-z][a-z0-9-]{0,62}$/.test(arg ?? '') && rest.length,
-      'Expected service ID and domains',
-    );
+    check(rest.length, 'Expected domains');
+    rest = rest.map(normalize);
+    if (cmd === 'create-service' && !arg) arg = rest[0];
+    else if (cmd !== 'add-domains') {
+      check(/^[a-z][a-z0-9-]{0,62}$/.test(arg ?? ''), 'Invalid service ID');
+    }
     db.exec('BEGIN IMMEDIATE');
     try {
       const existing = db.prepare('SELECT mode FROM policies WHERE service=?').get(arg);
@@ -92,7 +105,7 @@ export async function administer([cmd, arg, ...rest], readPassword) {
       db.exec('ROLLBACK');
       throw error;
     }
-    return;
+    return arg;
   }
   check(email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 'Expected operator email');
   if (['suspend', 'resume', 'signout'].includes(cmd)) {
@@ -104,7 +117,7 @@ export async function administer([cmd, arg, ...rest], readPassword) {
     return;
   }
   if (cmd === 'grant' || cmd === 'revoke') {
-    const [service] = rest;
+    const service = resolve(rest[0]);
     check(
       rest.length === 1 &&
         user() &&

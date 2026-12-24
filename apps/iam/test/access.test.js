@@ -277,6 +277,42 @@ test('bootstrap, browser exchange, isolation, revocation and recovery', async (t
   assert.equal((await update(fresh, { action: 'signout', email: operator })).status, 200);
   assert.equal((await request('/manage', { cookie: restored })).status, 401);
   assert.ok(cookie(await operatorLogin()));
+
+  const host = 'stats.perseus.test';
+  admin('policy STATS.perseus.test. protected');
+  admin('policy ' + host + ' protected');
+  assert.equal((await globalCheck(host)).status, 401);
+  assert.ok(!(await list(fresh)).some((app) => app.service === host));
+  admin('grant ' + email + ' ' + host);
+  assert.ok((await list(fresh)).some((app) => app.service === host));
+  assert.equal(
+    (await update(fresh, { ...alias, service: host, domains: 'stats.example.test' })).status,
+    200,
+  );
+  admin('policy stats.example.test allowed');
+  assert.equal((await globalCheck(host)).status, 204);
+  admin('policy ' + host + ' protected');
+  assert.equal((await globalCheck('stats.example.test')).status, 401);
+  assert.ok((await list(fresh)).some((app) => app.service === host));
+  admin('revoke ' + email + ' stats.example.test');
+  assert.ok(!(await list(fresh)).some((app) => app.service === host));
+  admin('policy alias.perseus.test allowed');
+  assert.equal((await globalCheck('second.perseus.test')).status, 204);
+  for (const invalid of [
+    'missing',
+    'iam.perseus.test',
+    'https://stats.perseus.test',
+    '*.example.test',
+  ]) {
+    admin('policy ' + invalid + ' protected', '', 1);
+  }
+  const unnamed = await manage(fresh, 'create-service', {
+    view: 'services',
+    domains: 'graphs.example.test',
+    mode: 'protected',
+  });
+  assert.equal(location(unnamed), '/?notice=saved&view=services&item=graphs.example.test');
+  assert.equal((await globalCheck('graphs.example.test')).status, 401);
   assert.equal(
     (await request('/logout', { origin, cookie: fresh }, new URLSearchParams())).status,
     303,

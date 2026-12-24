@@ -30,7 +30,14 @@ func cluster(path string, base, args []string) error {
 	}
 	if args[0] == "protect" || args[0] == "allow" {
 		mode := map[string]string{"allow": "allowed", "protect": "protected"}[args[0]]
-		args = []string{"admin", "policy", args[1], mode}
+		switch {
+		case len(args) == 2:
+			args = []string{"admin", "policy", args[1], mode}
+		case args[0] == "protect" && len(args) == 4 && args[2] == "--service":
+			args = []string{"admin", "register-protected", args[3], args[1]}
+		default:
+			return errors.New("expected protect HOST|SERVICE [--service ID] or allow HOST|SERVICE")
+		}
 	}
 	if args[0] == "apps" {
 		return syscall.Exec(path, append(append([]string{"uc"}, base...), "exec", "-T", "perseus-iam", "node", "admin.js", "apps"), os.Environ())
