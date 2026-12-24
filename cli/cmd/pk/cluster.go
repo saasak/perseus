@@ -12,8 +12,8 @@ import (
 	"syscall"
 )
 
-// Multi-platform release v1.1.1. Keep existing clusters opt-in.
-const defaultCaddyImage = "ghcr.io/saasak/perseus-caddy@sha256:0b8c93f055751dd06bbc28935e534e6d3401d00aa11e5e0561070b0ba900decd"
+// Multi-platform release v1.2.1. Keep existing clusters opt-in.
+const defaultCaddyImage = "ghcr.io/saasak/perseus-caddy@sha256:d0642b9c5d35bf48a7530ad919636a790cf64d6413ce047015af13b4e36a30f2"
 const globalConfig = "deploy/caddy/global.Caddyfile"
 
 var imagePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.:/_-]*@sha256:[0-9a-f]{64}$`)
