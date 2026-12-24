@@ -10,7 +10,7 @@ The Go CLI includes new-cluster setup, existing-cluster bootstrap, global Caddy 
 
 ## Try the CLI
 
-Use Go 1.26 or later on macOS or Linux, amd64 or arm64. The IAM checks also need Node 26.13.1 and npm.
+Use Go 1.26 or later on macOS or Linux, amd64 or arm64. The IAM checks also need Node 26.13.1, npm and Python 3.
 
 ```sh
 npm ci --prefix apps/iam
@@ -28,6 +28,10 @@ For a local test, run `make check && make build`. To also commit and push the cu
 Use `pk perseus` or its alias `pk proseus` for local commands. Other arguments go straight to `uc`. If `uc` is missing, doctor and passthrough download a checksum-verified private copy. An existing incompatible version keeps working for passthrough and fails doctor.
 
 See the [CLI contract](docs/CLI.md) and [implementation plan](docs/PLAN.md).
+
+## Back up IAM
+
+Run `pk perseus backup iam.pk` to save a private, unencrypted snapshot on your computer. Keep it on encrypted storage. See [backup and restore](docs/IAM.md#back-up-and-restore-iam).
 
 ## Updating a cluster
 

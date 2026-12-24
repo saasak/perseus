@@ -25,6 +25,9 @@ var namePattern = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 var domainPattern = regexp.MustCompile("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]{2,63}$")
 
 func cluster(path string, base, args []string) error {
+	if args[0] == "backup" || args[0] == "restore" {
+		return (upgrader{path, base}).recovery(args)
+	}
 	if args[0] == "upgrade" {
 		return (upgrader{path, base}).run(args[1:])
 	}
@@ -54,6 +57,9 @@ func cluster(path string, base, args []string) error {
 		if slices.Contains([]string{"bootstrap", "add", "reset"}, args[1]) {
 			if len(args) != 3 {
 				return errors.New("expected a single email argument and the password on stdin")
+			}
+			if terminal() {
+				return promptOperator(upgrader{path, base}, args[1], args[2])
 			}
 			if info, err := os.Stdin.Stat(); err != nil || info.Mode()&os.ModeCharDevice != 0 {
 				return errors.New("supply the password through a pipe, never as an argument")
@@ -152,6 +158,12 @@ func cluster(path string, base, args []string) error {
 			return fmt.Errorf("IAM healthy but global ingress deployment failed: %w", err)
 		}
 	}
-	fmt.Println("IAM healthy. Use pk perseus admin bootstrap EMAIL with the same cluster options and password on stdin.")
+	if fresh && terminal() {
+		if err := firstOperator(upgrader{path, base}, domain); err != nil {
+			return fmt.Errorf("IAM is running. Retry with pk perseus admin bootstrap EMAIL using the same cluster options: %w", err)
+		}
+		return nil
+	}
+	fmt.Println("IAM healthy. To create the first operator, run pk perseus admin bootstrap EMAIL with the same cluster options.")
 	return nil
 }

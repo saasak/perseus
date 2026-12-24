@@ -26,25 +26,15 @@ Here, `lab` is the cluster nickname and `lab-01` is its first machine. Replace t
 pk -c lab perseus init ubuntu@203.0.113.10 lab-01 lab.example.com
 ```
 
-Review the prompts for IAM and Caddy. If asked to reset an existing machine, stop. [Resume setup](IAM.md#existing-uncloud-cluster) without running `init` again.
+Review the IAM and Caddy deployment plans. If asked to reset an existing machine, stop and [check the installation](IAM.md#existing-uncloud-cluster).
 
-## 4. Create your first operator
+When `pk` asks for your email, enter the address you’ll use to sign in. Type a password of 12–128 characters twice. This first operator is the administrator.
 
-Use your email as the username. Run this block in Bash or zsh and enter a password of 12–128 characters at the hidden prompt.
+Sign in at `https://iam.lab.example.com`. An empty **My apps** page is normal.
 
-```sh
-(
-  set +x
-  printf 'Password: ' >&2
-  IFS= read -rs pk_secret </dev/tty || exit 1
-  printf '\n' >&2
-  printf '%s\n' "$pk_secret" | pk -c lab perseus admin bootstrap admin@example.com
-)
-```
+If you closed the terminal at the password prompt, finish with `pk -c lab perseus admin bootstrap admin@example.com`. Don’t repeat `init`.
 
-Sign in at `https://iam.lab.example.com`. This first account is the cluster administrator. An empty **My apps** page is normal.
-
-## 5. Protect an app
+## 4. Protect an app
 
 Sites are public by default. To keep an app private, protect its hostname before publishing it. Grant yourself access too, even as the administrator.
 
@@ -61,4 +51,12 @@ pk -c lab perseus allow stats.lab.example.com
 
 IAM keeps your grants when you run `allow`. Run `protect` again to require them. If you grouped several hostnames under one service, both commands affect them all.
 
-If an older IAM image returns `Unknown service`, use `pk -c lab perseus admin register-protected stats stats.lab.example.com` and use `stats` for grants, `allow` and `protect`.
+## 5. Back up IAM
+
+Save a copy on your laptop. Choose a new filename each time.
+
+```sh
+pk -c lab perseus backup lab-iam.pk
+```
+
+The file contains password hashes and secrets. Keep it on encrypted storage. See [how to restore IAM](IAM.md#back-up-and-restore-iam).

@@ -60,9 +60,27 @@ func run(raw []string) error {
 	if owned {
 		switch {
 		case len(args) == 1, len(args) == 2 && (args[1] == "help" || args[1] == "--help" || args[1] == "-h"):
-			fmt.Println("Perseus Kluster\n\n  Global options: -c, --context NAME or --connect ADDRESS (defaults to uc settings)\n  pk perseus doctor    Locate or install uc and check compatibility\n  pk perseus init USER@HOST MACHINE BASE_DOMAIN [--caddy-image IMAGE@sha256:DIGEST]    Create a cluster with IAM and global ingress\n  pk perseus bootstrap MACHINE BASE_DOMAIN [--caddy-image IMAGE@sha256:DIGEST]    Deploy IAM and optionally global ingress\n  pk perseus upgrade [iam|caddy] [--check]    Check or install stable images\n  pk perseus protect HOST|SERVICE [--service ID]    Require sign-in and a grant\n  pk perseus allow HOST|SERVICE      Allow anonymous access\n  pk perseus apps    List registered apps\n  pk perseus admin listing SERVICE show|hide NAME    Edit launcher entry\n  pk perseus admin COMMAND ARGS...    Manage IAM over uc exec\n  pk [arguments...]    Run uc unchanged")
+			fmt.Println(`Perseus Kluster
+
+  Global options: -c, --context NAME or --connect ADDRESS (defaults to uc settings)
+  pk perseus doctor    Locate or install uc and check compatibility
+  pk perseus init USER@HOST MACHINE BASE_DOMAIN [--caddy-image IMAGE@sha256:DIGEST]    Create a cluster and prompt for the first operator
+  pk perseus bootstrap MACHINE BASE_DOMAIN [--caddy-image IMAGE@sha256:DIGEST]    Deploy IAM and optionally global ingress
+  pk perseus backup FILE    Save a private IAM snapshot locally
+  pk perseus restore FILE --confirm IAM_HOST    Replace IAM data and sign everyone out
+  pk perseus upgrade [iam|caddy] [--check]    Check or install stable images
+  pk perseus protect HOST|SERVICE [--service ID]    Require sign-in and a grant
+  pk perseus allow HOST|SERVICE      Allow anonymous access
+  pk perseus apps    List registered apps
+  pk perseus admin listing SERVICE show|hide NAME    Edit launcher entry
+  pk perseus admin bootstrap|add|reset EMAIL    Prompt for a password or read stdin
+  pk perseus admin COMMAND ARGS...    Manage IAM over uc exec
+  pk [arguments...]    Run uc unchanged`)
 			return nil
-		case len(args) == 2 && args[1] == "doctor", args[1] == "upgrade", args[1] == "init", args[1] == "bootstrap", args[1] == "admin", len(args) == 2 && args[1] == "apps", args[1] == "protect", args[1] == "allow":
+		case len(args) == 2 && (args[1] == "doctor" || args[1] == "apps"):
+		case args[1] == "backup", args[1] == "restore", args[1] == "upgrade",
+			args[1] == "init", args[1] == "bootstrap", args[1] == "admin",
+			args[1] == "protect", args[1] == "allow":
 		default:
 			return errors.New("unknown Perseus command or arguments, see pk perseus help")
 		}

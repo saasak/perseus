@@ -1,10 +1,10 @@
 # Cluster IAM and protected demo
 
-SQLite has one replica, no automatic failover and no tested backup restoration yet. The local demo uses a separate Compose project. The cluster bundle publishes only IAM.
+IAM uses a single SQLite database without automatic failover. The local demo uses a separate Compose project. The cluster bundle publishes only IAM.
 
 ## Local verification
 
-From the checkout root, use Node 26.13.1 with npm, Go 1.26+, Docker Compose, curl and OpenSSL.
+From the checkout root, use Node 26.13.1 with npm, Python 3, Go 1.26+, Docker Compose, curl and OpenSSL.
 
 ```sh
 npm ci --prefix apps/iam
@@ -28,7 +28,7 @@ pk -c lab perseus init root@host first cluster.example.com
 
 The default is [v1.1.1](https://github.com/orgs/saasak/packages/container/package/perseus-caddy), pinned to `ghcr.io/saasak/perseus-caddy@sha256:0b8c93f055751dd06bbc28935e534e6d3401d00aa11e5e0561070b0ba900decd`. Override it with `--caddy-image IMAGE@sha256:DIGEST` for another verified release.
 
-This runs machine init with uncloud 0.22.0, no default Caddy and no DNS reservation. It checks the machine, creates missing IAM storage, deploys and health-checks IAM, then proposes global Caddy deployment. Configure external DNS separately and create the master below. After a partial failure inspect the machine and volume and resume with bootstrap. Never repeat init for recovery. Add machines with `pk -c lab machine add root@another-host`. Uncloud reuses the Caddy service specification subject to its placement restrictions.
+This runs machine init with uncloud 0.22.0, no default Caddy and no DNS reservation. It checks the machine, creates missing IAM storage, deploys and health-checks IAM, then proposes global Caddy deployment. Configure external DNS separately. At a terminal, `init` prompts for the first administrator’s email and password after Caddy deploys. With redirected stdin, create the administrator separately using `admin bootstrap`. After a partial failure inspect the machine and volume and resume with bootstrap. Never repeat init for recovery. Add machines with `pk -c lab machine add root@another-host`. Uncloud reuses the Caddy service specification subject to its placement restrictions.
 
 ## Releases and upgrades
 
@@ -73,12 +73,10 @@ To install global ingress on an existing cluster, first review the current globa
 
 Bootstrap rechecks the machine and named volume on every run. It requests one replica with stop-first updates and checks the internal health endpoint. It never runs machine init, DNS commands, volume creation or password reset.
 
-Create the master separately. Use Bash or zsh with tracing disabled. Supply passwords of 12–128 characters on one line through stdin. Avoid arguments and exported environment variables for secrets.
+For an existing cluster, create the first administrator separately. At a terminal, enter a password of 12–128 characters twice. Scripts can pipe a single line to `admin bootstrap`, `admin add` or `admin reset`. Keep passwords out of arguments and environment variables.
 
 ```sh
-read -rs password
-printf '%s\n' "$password" | pk -c lab perseus admin bootstrap admin@example.com
-unset password
+pk -c lab perseus admin bootstrap admin@example.com
 pk -c lab perseus protect 3d.cluster.example.com
 pk -c lab perseus admin grant admin@example.com 3d.cluster.example.com
 ```
@@ -94,9 +92,40 @@ The route checks every request with IAM over the private uncloud network and rem
 
 Rerunning master bootstrap with the same email preserves credentials. A different master is rejected. Re-registering the same domain for another service fails. Registration accepts multiple space-separated hostnames. The master dashboard also supports creating local operators and adding or removing grants.
 
+## Back up and restore IAM
+
+From a computer with SSH access to the cluster, choose a new local filename.
+
+```sh
+pk -c lab perseus backup lab-iam.pk
+```
+
+This saves a consistent SQLite snapshot on the computer running `pk`. It includes operators, password hashes, grants, policies, listings and authentication secrets. Back up application data, DNS and Caddy separately. The file is owner-only and **unencrypted**. Store it on an encrypted disk. The checksum detects damage but cannot prove who made the file. Restore only trusted backups.
+
+### Restore a snapshot
+
+1. Select the intended cluster and check `pk -c lab perseus apps`. Both commands need a healthy, single IAM replica with the same database schema and IAM hostname as the backup. No IAM login is needed. On a replacement machine, deploy IAM with the original domain first. Keep app routes offline until you have verified protection.
+2. Pause administration and tell operators they’ll need to sign in again. Restoring replaces accounts, passwords, suspensions, grants and service settings with the saved versions. It can reinstate previously revoked access. If only a password was lost, use [reset](#recovery) instead.
+3. Confirm the destination by typing its IAM hostname.
+
+```sh
+pk -c lab perseus restore lab-iam.pk --confirm iam.lab.example.com
+pk -c lab perseus apps
+```
+
+4. Sign in with the saved credentials. Check grants, suspensions and every protected hostname before reopening routes. Existing streams can stay open until disconnected.
+
+The command refuses a restore that would make a currently protected hostname public. Use a newer backup or review those hosts with their routes offline. It also checks the origin, checksum, schema, SQLite integrity and administrator account. It saves the previous state in `/data/pre-restore-*.pk` on the IAM volume before changing rows in one transaction. A failed transaction leaves the original data intact. The destination keeps its signing secret. Sessions, challenges and tickets are cleared. If the connection drops or the final health check fails, inspect the cluster before retrying.
+
+To retrieve a pre-restore file, replace the filename below with the path printed during restore. Use a fresh local path. The earlier `pre-upgrade-*.sqlite` files are raw SQLite snapshots and cannot be passed directly to `pk perseus restore`.
+
+```sh
+(umask 077; set -C; pk -c lab exec -T perseus-iam cat /data/pre-restore-ID.pk > previous.pk)
+```
+
 ## Recovery
 
-With a working SSH context, use the same password pipe with `pk -c lab perseus admin reset admin@example.com` to replace a lost password and invalidate sessions for that identity. Use `add EMAIL` to create another operator. To restore access without the web UI, use `grant EMAIL SERVICE` or `revoke EMAIL SERVICE`. These commands run inside the service via `uc exec -T` and require neither DNS nor an IAM session.
+With a working SSH context, run `pk -c lab perseus admin reset admin@example.com` to replace a lost password and invalidate sessions for that identity. Use `add EMAIL` to create another operator. To restore access without the web UI, use `grant EMAIL SERVICE` or `revoke EMAIL SERVICE`. These commands run inside the service via `uc exec -T` and require neither DNS nor an IAM session.
 
 If the web process is down, SSH to the machine. Check that the existing volume is present with `docker volume inspect perseus-iam-data` and identify the installed image with `docker inspect` on the existing IAM container. With the service stopped and the original volume confirmed, set `installed_image_id` to that image ID and use the original origin. Never guess a volume name. Docker may create a blank volume.
 

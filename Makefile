@@ -12,9 +12,10 @@ build: install
 compile:
 	cd cli && go build -trimpath -o bin/pk ./cmd/pk
 
-check:
+check: compile
 	cd cli && go vet ./... && go test -count=1 ./...
 	cd apps/iam && npm test
+	python3 cli/test_recovery.py
 
 check-ingress:
 	sh deploy/test.sh

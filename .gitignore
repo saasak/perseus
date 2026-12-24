@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+*.pk
+.pk-backup-*
 *.sqlite
 *.sqlite-*
 *.db

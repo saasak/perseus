@@ -14,11 +14,15 @@ The pinned binary's help confirms `machine init --no-dns` and experimental `dns 
 
 ## IAM
 
-`pk -c NAME perseus init USER@HOST MACHINE BASE_DOMAIN [--caddy-image IMAGE@sha256:DIGEST]` creates a new cluster with global IAM ingress. Use the [new cluster procedure](IAM.md#global-ingress-and-new-clusters). Native `pk machine init` and `pk machine add` remain uncloud passthrough commands.
+`pk -c NAME perseus init USER@HOST MACHINE BASE_DOMAIN [--caddy-image IMAGE@sha256:DIGEST]` creates a new cluster with global IAM ingress. In a terminal it also asks for the first administrator’s email and password. To finish later, run `pk -c NAME perseus admin bootstrap EMAIL`. Use the [new cluster procedure](IAM.md#global-ingress-and-new-clusters). Native `pk machine init` and `pk machine add` remain uncloud passthrough commands.
 
 `pk perseus bootstrap MACHINE BASE_DOMAIN [--caddy-image IMAGE@sha256:DIGEST]` deploys the [v1 bundle](../deploy/v1/compose.yaml) from the repository root. `pk perseus admin COMMAND ARGS...` runs the server-side administration command. Both require compatible uncloud and use its current context by default. Pass `--context NAME` (`-c NAME`) or `--connect ADDRESS` before or after the Perseus command. The CLI forwards these options and `--uncloud-config` directly to uc, which resolves `UNCLOUD_CONTEXT`, `UNCLOUD_CONNECT` and `UNCLOUD_CONFIG` as usual. For example, `pk perseus apps` and `pk -c lab perseus apps` select the current and lab contexts respectively. See [setup and recovery](IAM.md).
 
 Use `pk perseus protect HOST` to register a hostname and require sign-in. Grant access with `pk perseus admin grant EMAIL HOST`. Run `pk perseus allow HOST` to restore public access. Existing service IDs still work. Use `pk perseus protect HOST --service ID` to group hostnames under one policy and set of grants.
+
+## IAM backups
+
+`pk perseus backup FILE` saves an owner-only, unencrypted IAM snapshot locally. `pk perseus restore FILE --confirm IAM_HOST` replaces IAM data and invalidates sessions. Read the [recovery procedure](IAM.md#back-up-and-restore-iam) before restoring.
 
 ## Upgrades
 
