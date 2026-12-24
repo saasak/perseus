@@ -1,0 +1,14 @@
+# Local secrets and runtime state
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+node_modules/
+.svelte-kit/
+/build/
+/dist/
+/cli/bin/
+.DS_Store
