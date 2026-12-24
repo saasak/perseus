@@ -1,6 +1,6 @@
 services:
   perseus-iam:
-    image: ${PK_IAM_IMAGE:-ghcr.io/saasak/perseus-iam@sha256:1a34b669e65030ba03104e7a4075d55830131fffe4485cdb82edef7046b88d56}
+    image: ${PK_IAM_IMAGE:-ghcr.io/saasak/perseus-iam@sha256:db6e4efa1cbe2679f7f51424b5d53e1412625a1ef07c9e1d324468ed4de56290}
     x-machines: ["${PK_MACHINE:?select a machine}"]
     deploy:
       replicas: 1
