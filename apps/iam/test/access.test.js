@@ -1,0 +1,219 @@
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+
+test('bootstrap, browser exchange, isolation, revocation and recovery', async (t) => {
+  const temp = mkdtempSync(join(tmpdir(), 'pk-test-'));
+  t.after(() => rmSync(temp, { recursive: true }));
+  const origin = 'https://iam.perseus.test';
+  process.env.ORIGIN = origin;
+  process.env.PK_DATABASE = join(temp, 'iam.sqlite');
+  const admin = (args, input = '', status = 0) => {
+    const result = spawnSync(process.execPath, ['admin.js', ...args.split(' ')], {
+      input,
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, status, result.stderr);
+  };
+  const email = 'admin@example.test',
+    password = randomUUID();
+  admin('bootstrap ' + email, password);
+  admin('bootstrap ' + email, randomUUID());
+  admin('bootstrap other@example.test', randomUUID(), 1);
+  admin('register demo demo.perseus.test other.perseus.test');
+  admin('register-protected second second.perseus.test');
+  admin('register second demo.perseus.test', '', 1);
+  // Simulate a pre-policy volume. Existing services must not become public.
+  const legacy = new DatabaseSync(process.env.PK_DATABASE);
+  legacy.exec('DROP TABLE policies');
+  legacy.close();
+  const { handler } = await import('../build/handler.js');
+  const server = createServer(handler);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const request = (path, headers = {}, body) =>
+    fetch('http://127.0.0.1:' + server.address().port + path, {
+      headers,
+      body,
+      method: body ? 'POST' : 'GET',
+      redirect: 'manual',
+    });
+  const login = (pass) =>
+    request('/login', { origin }, new URLSearchParams({ email, password: pass }));
+  const cookie = (r) => r.headers.get('set-cookie').split(';')[0];
+  const location = (r) => r.headers.get('location');
+  const verify = (host, token = '', uri = '/') =>
+    request('/verify', {
+      'x-pk-host': host + '.perseus.test',
+      'x-forwarded-uri': uri,
+      'x-forwarded-method': 'GET',
+      accept: 'text/html',
+      cookie: token,
+      'x-perseus-operator': 'forged',
+    });
+  assert.equal((await request('/api/auth/sign-up/email')).status, 404);
+  assert.equal(
+    (
+      await request(
+        '/login',
+        { origin: 'https://evil.test' },
+        new URLSearchParams({ email, password }),
+      )
+    ).status,
+    403,
+  );
+  assert.equal((await verify('unknown')).status, 403);
+  assert.equal((await request('/verify', { 'x-pk-host': 'demo.perseus.test' })).status, 401);
+  const globalCheck = (host, uri = '/') =>
+    request('/verify', { 'x-pk-host': host, 'x-pk-ingress': 'global', 'x-forwarded-uri': uri });
+  assert.equal((await globalCheck('new.perseus.test')).status, 204);
+  assert.equal((await globalCheck('DEMO.perseus.test.')).status, 401);
+  assert.equal((await globalCheck('demo.perseus.test', '/.uncloud-verify')).status, 401);
+  assert.equal((await globalCheck('192.0.2.1', '/.uncloud-verify')).status, 204);
+  assert.equal((await globalCheck('192.0.2.1')).status, 403);
+  assert.equal((await globalCheck('')).status, 403);
+  const start = await verify('demo');
+  assert.equal(start.status, 303);
+  const proof = cookie(start);
+  const prompt = location(start).slice(origin.length);
+  const page = await request(prompt);
+  assert.equal(page.headers.get('referrer-policy'), 'same-origin');
+  const html = await page.text();
+  assert.match(html, /Operator sign in/);
+  assert.doesNotMatch(html, /<meta[^>]+name=["']?referrer/i);
+  const opaque = await request(
+    '/login',
+    { origin: 'null' },
+    new URLSearchParams({ email, password }),
+  );
+  assert.equal(opaque.status, 403);
+  const signed = await login(password);
+  assert.equal(signed.status, 303);
+  assert.match(signed.headers.get('set-cookie'), /__Host-perseus.*Secure/i);
+  const iam = cookie(signed);
+  const resume = (path) => request(path, { cookie: iam });
+  assert.equal((await resume(prompt)).status, 403);
+  const manage = (cookie, action, fields) =>
+    request('/manage', { cookie, origin }, new URLSearchParams({ action, ...fields }));
+  assert.match(await (await resume('/')).text(), /Access control/);
+  const credentials = { email: 'other@example.test', password: randomUUID() };
+  assert.equal(location(await manage(iam, 'add', credentials)), '/?notice=saved');
+  const other = cookie(await request('/login', { origin }, new URLSearchParams(credentials)));
+  assert.doesNotMatch(await (await request('/', { cookie: other })).text(), /Access control/);
+  assert.equal(
+    (await manage(other, 'grant', { email: credentials.email, service: 'demo' })).status,
+    403,
+  );
+  assert.equal((await manage(iam, 'reset', credentials)).status, 400);
+  assert.equal(
+    location(
+      await manage(iam, 'register', {
+        service: 'third',
+        domains: 'third.example.test demo.perseus.test',
+      }),
+    ),
+    '/?notice=invalid',
+  );
+  assert.doesNotMatch(await (await resume('/')).text(), /third.example.test/);
+  assert.equal(location(await manage(iam, 'grant', { email, service: 'demo' })), '/?notice=saved');
+  const list = async (cookie) => (await (await request('/manage', { cookie })).json()).apps;
+  const update = (cookie, body, site = origin) =>
+    request(
+      '/manage',
+      {
+        cookie,
+        origin: site,
+        'content-type': 'application/json',
+      },
+      JSON.stringify(body),
+    );
+  const policy = { action: 'policy', service: 'demo', mode: 'allowed' };
+  assert.equal((await update(other, policy)).status, 403);
+  assert.equal((await update(iam, { ...policy, mode: 'typo' })).status, 400);
+  assert.equal((await update(iam, policy)).status, 200);
+  assert.equal((await verify('demo')).status, 204);
+  assert.equal((await verify('other')).status, 204);
+  assert.equal((await list(other)).length, 2);
+  assert.equal(
+    location(await manage(iam, 'policy', { service: 'demo', mode: 'protected' })),
+    '/?notice=saved',
+  );
+  assert.equal((await verify('other')).status, 303);
+  admin('register demo demo.perseus.test');
+  assert.equal((await verify('demo')).status, 303);
+  const listing = { action: 'listing', service: 'demo', mode: 'show', name: 'Demo Studio' };
+  assert.equal((await request('/manage')).status, 401);
+  assert.deepEqual(await list(other), []);
+  assert.equal((await update(other, listing)).status, 403);
+  assert.equal((await update(iam, listing, 'https://evil.test')).status, 403);
+  assert.equal((await update(iam, { ...listing, service: 'unknown' })).status, 400);
+  assert.equal((await update(iam, listing)).status, 200);
+  assert.deepEqual(
+    (await list(iam)).map((app) => app.host),
+    ['demo.perseus.test', 'other.perseus.test'],
+  );
+  assert.match(await (await resume('/')).text(), /href="https:\/\/demo.perseus.test\/"/);
+  assert.equal(
+    (await update(iam, { action: 'grant', email: credentials.email, service: 'demo' })).status,
+    200,
+  );
+  assert.equal((await list(other))[0].name, 'Demo Studio');
+  assert.equal(
+    (await update(iam, { action: 'revoke', email: credentials.email, service: 'demo' })).status,
+    200,
+  );
+  assert.deepEqual(await list(other), []);
+  admin('listing demo hide Demo');
+  assert.deepEqual(await list(iam), []);
+  const second = await verify('second');
+  assert.equal((await resume(location(second).slice(origin.length))).status, 403);
+  const callback = await resume(prompt);
+  assert.equal(callback.status, 303);
+  const target = new URL(location(callback));
+  assert.equal(target.pathname, '/');
+  assert.ok(target.searchParams.has('__pk_code'));
+  assert.equal(target.host, 'demo.perseus.test');
+  const uri = target.pathname + target.search;
+  assert.equal((await verify('demo', '', uri)).status, 403);
+  assert.equal((await verify('other', proof, uri)).status, 403);
+  const exchange = await verify('demo', proof, uri);
+  assert.equal(exchange.status, 303);
+  assert.equal((await verify('demo', proof, uri)).status, 403);
+  const token = cookie(exchange);
+  const access = await verify('demo', token);
+  assert.equal(access.status, 204); // A hidden launcher entry does not revoke a grant.
+  assert.equal(location(await manage(iam, 'listing', listing)), '/?notice=saved');
+  assert.equal((await list(iam))[0].name, 'Demo Studio');
+  assert.ok(access.headers.get('x-perseus-operator'));
+  assert.notEqual(access.headers.get('x-perseus-operator'), 'forged');
+  assert.equal((await verify('other', token)).status, 303);
+  assert.equal(location(await manage(iam, 'revoke', { email, service: 'demo' })), '/?notice=saved');
+  assert.equal((await verify('demo', token)).status, 403);
+  admin('grant ' + email + ' demo');
+  const next = randomUUID();
+  admin('reset ' + email, next);
+  assert.equal((await verify('demo', token)).status, 303);
+  assert.match(location(await login(password)), /failed/);
+  admin('register docs docs.perseus.test');
+  const publicAccess = await verify('docs', '__Host-pk-access=invalid', '/api');
+  assert.equal(publicAccess.status, 204);
+  assert.equal(publicAccess.headers.get('x-perseus-operator'), null);
+  assert.equal(publicAccess.headers.get('set-cookie'), null);
+  admin('policy docs protected');
+  assert.equal((await verify('docs')).status, 303);
+  admin('policy docs allowed');
+  assert.equal((await verify('docs')).status, 204);
+  const fresh = cookie(await login(next));
+  assert.equal(
+    (await request('/logout', { origin, cookie: fresh }, new URLSearchParams())).status,
+    303,
+  );
+  assert.equal((await request(prompt, { cookie: fresh })).status, 400);
+  assert.match(await (await request('/', { cookie: fresh })).text(), /Operator sign in/);
+});

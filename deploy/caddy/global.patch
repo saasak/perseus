@@ -1,0 +1,26 @@
+--- options.go
++++ options.go
+@@ -51,6 +51,7 @@
+ 	RegisterGlobalOption("cert_issuer", parseOptCertIssuer)
+ 	RegisterGlobalOption("skip_install_trust", parseOptTrue)
+ 	RegisterGlobalOption("email", parseOptSingleString)
++	RegisterGlobalOption("perseus_iam", parseOptSingleString)
+ 	RegisterGlobalOption("admin", parseOptAdmin)
+ 	RegisterGlobalOption("on_demand_tls", parseOptOnDemand)
+ 	RegisterGlobalOption("local_certs", parseOptTrue)
+--- httptype.go
++++ httptype.go
+@@ -1120,6 +1120,13 @@
+ 			return nil, fmt.Errorf("consolidating TLS connection policies for server %d: %v", i, err)
+ 		}
+ 		srv.Routes = consolidateRoutes(srv.Routes)
++		if name, ok := options["perseus_iam"].(string); ok {
++			gate := configuredNamedRoutes[name]
++			if gate == nil {
++				return nil, fmt.Errorf("missing Perseus IAM route %q", name)
++			}
++			srv.Routes = append(caddyhttp.RouteList{*gate}, srv.Routes...)
++		}
+ 
+ 		servers[fmt.Sprintf("srv%d", i)] = srv
+ 	}

@@ -1,0 +1,21 @@
+name: Release iam
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/iam/**'
+      - '.github/workflows/iam.yml'
+      - '.github/workflows/publish.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/publish.yml
+    with:
+      component: iam
+      context: apps/iam

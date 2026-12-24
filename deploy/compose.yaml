@@ -1,0 +1,21 @@
+services:
+  iam:
+    build: ../apps/iam
+    networks:
+      default:
+        aliases: [perseus-iam.internal]
+    environment:
+      ORIGIN: https://iam.perseus.test
+    volumes:
+      - iam-data:/data
+  gateway:
+    build: ./caddy
+    ports:
+      - "127.0.0.1:8443:443"
+      - "127.0.0.1:8083:80"
+    volumes:
+      - ${PK_TEST_CADDYFILE:?run make check-ingress}:/etc/caddy/Caddyfile:ro
+      - gateway-data:/data
+volumes:
+  iam-data:
+  gateway-data:

@@ -12,3 +12,4 @@ node_modules/
 /dist/
 /cli/bin/
 .DS_Store
+/apps/iam/build/

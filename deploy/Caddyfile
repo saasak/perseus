@@ -1,0 +1,31 @@
+iam.perseus.test {
+  tls internal
+  header Content-Security-Policy "frame-ancestors 'none'; base-uri 'none'"
+  @public path / /login /logout /manage /_app/*
+  handle @public {
+    reverse_proxy iam:3000
+  }
+  handle {
+    respond 404
+  }
+}
+
+demo.perseus.test {
+  tls internal
+  respond "Protected demo. Operator {http.request.header.X-Perseus-Operator} Cookies [{http.request.header.Cookie}] Auth [{http.request.header.Authorization}]"
+}
+
+other.perseus.test {
+  tls internal
+  respond "Other site"
+}
+
+http:// {
+  handle /.uncloud-verify {
+    respond "machine reachable"
+  }
+}
+
+http://demo.perseus.test {
+  respond "HTTP demo"
+}

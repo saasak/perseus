@@ -1,0 +1,21 @@
+name: Release caddy
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/caddy/**'
+      - '.github/workflows/caddy.yml'
+      - '.github/workflows/publish.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/publish.yml
+    with:
+      component: caddy
+      context: deploy/caddy
