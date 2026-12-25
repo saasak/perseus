@@ -7,21 +7,30 @@ import (
 	"testing"
 )
 
+func TestEmbeddedIngress(t *testing.T) {
+	source, err := os.ReadFile("../../../deploy/caddy/global.Caddyfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(source) != string(globalCaddyfile) {
+		t.Fatal("sync the embedded global.Caddyfile with the tested ingress configuration")
+	}
+}
+
 func TestBootstrapRecovery(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("UNCLOUD_CONNECT", "")
-	if err := os.MkdirAll(filepath.Dir(bundle), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(bundle, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	t.Setenv("TMPDIR", dir)
 	path := filepath.Join(dir, "uc")
 	script := `#!/bin/sh
 [ "$1" = --context ] && [ "$2" = lab ] || exit 91
 shift 2
-echo "$*" >> calls
+case "$1" in
+ deploy) grep -q 'perseus-iam@sha256:' "$3" || exit 94; echo "deploy -f compose.yaml $4" >> calls ;;
+ caddy) grep -q 'forward_auth perseus-iam.internal' "$6" || exit 95; echo "caddy deploy --image $4 --caddyfile global.Caddyfile" >> calls ;;
+ *) echo "$*" >> calls ;;
+esac
 case "$1" in
  "machine") if [ "$2" = init ]; then [ "$UNCLOUD_AUTO_CONFIRM" = false ] || exit 4; exit 0; fi; echo '[{"Name":"alpha","State":"Up"}]' ;;
  caddy) exit 0 ;;
@@ -31,12 +40,6 @@ case "$1" in
  *) exit 93 ;;
 esac`
 	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(globalConfig), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(globalConfig, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
 	args := []string{"bootstrap", "alpha", "lab.test"}
@@ -73,7 +76,7 @@ esac`
 		t.Fatal(err)
 	}
 	calls, _ = os.ReadFile("calls")
-	want := "machine init user@host --name alpha --no-caddy --no-dns --version " + version + "\nmachine ls -o json\nvolume ls -q --machine alpha\nvolume create " + volume + " --machine alpha\ndeploy -f " + bundle + " perseus-iam\nexec -T perseus-iam node health.js\ncaddy deploy --image " + image + " --caddyfile " + globalConfig + "\n"
+	want := "machine init user@host --name alpha --no-caddy --no-dns --version " + version + "\nmachine ls -o json\nvolume ls -q --machine alpha\nvolume create " + volume + " --machine alpha\ndeploy -f compose.yaml perseus-iam\nexec -T perseus-iam node health.js\ncaddy deploy --image " + image + " --caddyfile global.Caddyfile\n"
 	if !strings.HasSuffix(string(calls), want) {
 		t.Fatalf("unexpected init calls: %s", calls)
 	}
@@ -83,6 +86,9 @@ esac`
 	calls, _ = os.ReadFile("calls")
 	if !imagePattern.MatchString(defaultCaddyImage) || !strings.HasSuffix(string(calls), strings.Replace(want, image, defaultCaddyImage, 1)) {
 		t.Fatal("default init did not use the pinned multi-platform image")
+	}
+	if files, err := filepath.Glob(filepath.Join(dir, "perseus-bootstrap-*")); err != nil || len(files) != 0 {
+		t.Fatalf("temporary deployment files remain: %v %v", files, err)
 	}
 	first[5] = "unversioned:latest"
 	if cluster(path, base, first) == nil {

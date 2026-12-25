@@ -8,15 +8,17 @@ For this example, point `iam.lab.example.com` at the server’s public IP and fo
 
 ## 2. Install pk on your laptop
 
-You’ll need Git, Make and Go 1.27.5 or newer. If you already have the repo, run the last three commands from its root.
+Run these commands from any directory.
 
 ```sh
-git clone https://github.com/saasak/perseus.git
-cd perseus
-make build
-export PATH="$HOME/.local/bin:$PATH"
+brew install saasak/tap/pk
+pk --version
 pk perseus doctor
 ```
+
+Use the full formula name. Homebrew’s `pk` is a different program. If prompted, [review the formula](https://github.com/saasak/homebrew-tap/blob/main/Formula/pk.rb) and run `brew trust --formula saasak/tap/pk`, then retry the install.
+
+Without Homebrew, download the [release](https://github.com/saasak/perseus/releases/latest) for your operating system and processor, verify it against `SHA256SUMS`, then extract `pk` into a directory on your PATH.
 
 ## 3. Create the cluster
 

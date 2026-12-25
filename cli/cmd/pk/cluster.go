@@ -1,11 +1,13 @@
 package main
 
 import (
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,11 +16,12 @@ import (
 
 // Multi-platform release v1.2.1. Keep existing clusters opt-in.
 const defaultCaddyImage = "ghcr.io/saasak/perseus-caddy@sha256:d0642b9c5d35bf48a7530ad919636a790cf64d6413ce047015af13b4e36a30f2"
-const globalConfig = "deploy/caddy/global.Caddyfile"
+
+//go:embed global.Caddyfile
+var globalCaddyfile []byte
 
 var imagePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.:/_-]*@sha256:[0-9a-f]{64}$`)
 
-const bundle = "deploy/v1/compose.yaml"
 const volume = "perseus-iam-data"
 
 var namePattern = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_.-]*$")
@@ -91,16 +94,24 @@ func cluster(path string, base, args []string) error {
 			return errors.New("pin the Caddy image by SHA-256 digest")
 		}
 	}
-	if image != "" {
-		if _, err := os.Stat(globalConfig); err != nil {
-			return err
-		}
-	}
 	if len(args) != 3 || !namePattern.MatchString(args[1]) || !domainPattern.MatchString(args[2]) || len(args[2]) > 248 {
 		return errors.New("expected bootstrap MACHINE BASE_DOMAIN")
 	}
-	if _, err := os.Stat(bundle); err != nil {
-		return fmt.Errorf("run from the Perseus checkout root: %w", err)
+	// Materialize trusted release assets before making any cluster changes.
+	dir, err := os.MkdirTemp("", "perseus-bootstrap-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	bundle := filepath.Join(dir, "compose.yaml")
+	globalConfig := filepath.Join(dir, "global.Caddyfile")
+	if err := os.WriteFile(bundle, iamManifest, 0600); err != nil {
+		return err
+	}
+	if image != "" {
+		if err := os.WriteFile(globalConfig, globalCaddyfile, 0600); err != nil {
+			return err
+		}
 	}
 	machine, domain := args[1], args[2]
 	command := func(a ...string) *exec.Cmd {

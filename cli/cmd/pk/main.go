@@ -13,6 +13,9 @@ import (
 	"time"
 )
 
+// Set by the tagged release build.
+var cliVersion = "dev"
+
 func main() {
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "pk:", err)
@@ -52,6 +55,10 @@ func splitArgs(raw []string) (args, flags []string, err error) {
 }
 
 func run(raw []string) error {
+	if len(raw) == 1 && raw[0] == "--version" {
+		fmt.Println("pk", cliVersion)
+		return nil
+	}
 	args, flags, err := splitArgs(raw)
 	if err != nil {
 		return err
@@ -63,6 +70,7 @@ func run(raw []string) error {
 			fmt.Println(`Perseus Kluster
 
   Global options: -c, --context NAME or --connect ADDRESS (defaults to uc settings)
+  pk --version    Show the Perseus CLI version
   pk perseus doctor    Locate or install uc and check compatibility
   pk perseus init USER@HOST MACHINE BASE_DOMAIN [--caddy-image IMAGE@sha256:DIGEST]    Create a cluster and prompt for the first operator
   pk perseus bootstrap MACHINE BASE_DOMAIN [--caddy-image IMAGE@sha256:DIGEST]    Deploy IAM and optionally global ingress

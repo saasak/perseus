@@ -31,7 +31,13 @@ install: compile
 	"$$tmp" perseus help >/dev/null; \
 	mv -f "$$tmp" "$$dir/pk"; \
 	cmp cli/bin/pk "$$dir/pk"; \
-	echo "Installed $$dir/pk"
+	echo "Installed $$dir/pk"; \
+	selected=$$(command -v pk || true); \
+	if [ "$$selected" != "$$dir/pk" ]; then \
+		echo "PATH selects $${selected:-no pk}. Run $$dir/pk to test this build."; \
+	elif command -v brew >/dev/null && [ -x "$$(brew --prefix)/bin/pk" ]; then \
+		echo "This development build precedes Homebrew on PATH. Use $$(brew --prefix)/bin/pk for the release."; \
+	fi
 
 .PHONY: build-caddy publish-caddy
 build-caddy:

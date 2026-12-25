@@ -1,0 +1,27 @@
+{
+	storage uncloud
+	perseus_iam perseus_gate
+}
+
+&(perseus_gate) {
+	route {
+		request_header -X-Perseus-*
+		request_header -X-Pk-*
+		forward_auth perseus-iam.internal:3000 {
+			uri /verify
+			header_up -*
+			header_up X-Pk-Host {host}
+			header_up X-Pk-Ingress global
+			header_up Accept {http.request.header.Accept}
+			header_up Cookie "__Host-pk-access={http.request.cookie.__Host-pk-access}; __Host-pk-proof={http.request.cookie.__Host-pk-proof}"
+			copy_headers X-Perseus-Operator
+			transport http {
+				dial_timeout 2s
+				response_header_timeout 5s
+			}
+		}
+		request_header Cookie "(^|;[ \t]*)__Host-pk-(access|proof)=[^;]*" ""
+		request_header Cookie "^[; \t]+" ""
+		request_header -X-Pk-*
+	}
+}

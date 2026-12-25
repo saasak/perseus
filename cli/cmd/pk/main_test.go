@@ -37,6 +37,17 @@ func TestCLI(t *testing.T) {
 		cmd.Env = []string{"PATH=" + dir, "XDG_DATA_HOME=" + dir}
 		return cmd
 	}
+	t.Run("version belongs to pk only at top level", func(t *testing.T) {
+		out, err := command("--version").CombinedOutput()
+		if err != nil || string(out) != "pk dev\n" {
+			t.Fatalf("%v %s", err, out)
+		}
+		write(`printf '%s' "$*"`)
+		out, err = command("exec", "demo", "--version").CombinedOutput()
+		if err != nil || string(out) != "exec demo --version" {
+			t.Fatalf("%v %s", err, out)
+		}
+	})
 	t.Run("admin forwards secret only on stdin", func(t *testing.T) {
 		write(`if [ "$*" = "version -o json" ]; then echo '{"Version":"0.22.0"}'; exit; fi
 [ "$*" = "--context lab exec -T perseus-iam node admin.js reset admin@example.test" ] || exit 5

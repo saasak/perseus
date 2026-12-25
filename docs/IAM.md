@@ -22,7 +22,7 @@ The Docker build uses the checked-in Go dependency graph. Its preparation script
 
 Build locally with `make build-caddy`. To release from a trusted checkout, authenticate Docker to GHCR and use a multi-platform Buildx builder with `make publish-caddy CADDY_RELEASE=2.11.9-pk.1` (example tag). This pushes an ARM64 and AMD64 manifest to `ghcr.io/saasak/perseus-caddy`. Set the package visibility to public for anonymous pulls or provide registry credentials to every machine. Use the published **index digest** from the final inspect output. Never substitute the local image ID.
 
-For a **new** cluster only, from the checkout root, run
+For a **new** cluster only, run
 
 ```sh
 pk -c lab perseus init root@host first cluster.example.com
@@ -51,7 +51,7 @@ IAM creates a private SQLite snapshot under `/data/pre-upgrade-*.sqlite` and che
 
 ## Existing uncloud cluster
 
-Use a trusted checkout. The [v1 bundle](../cli/cmd/pk/iam.yaml) uses the pinned public IAM image. The local test suite builds from source. The named context must connect over SSH, the selected first machine must be up, and uncloud Caddy must handle ingress. Point external wildcard DNS at reachable ingress addresses. Reserve the IAM and application subdomains. Check for service and domain conflicts before deploying. Replace the sample context, machine, domain and operator below. The database refuses a changed IAM origin.
+The CLI embeds the IAM and global Caddy configuration. The [v1 bundle](../cli/cmd/pk/iam.yaml) uses the pinned public IAM image. The local test suite builds from source. The named context must connect over SSH, the selected first machine must be up, and uncloud Caddy must handle ingress. Point external wildcard DNS at reachable ingress addresses. Reserve the IAM and application subdomains. Check for service and domain conflicts before deploying. Replace the sample context, machine, domain and operator below. The database refuses a changed IAM origin.
 
 Check storage first. Only create a volume for a **new installation**. If an existing volume is missing, investigate before continuing.
 
@@ -63,7 +63,7 @@ pk --context lab volume ls --machine first
 pk --context lab volume create perseus-iam-data --machine first
 ```
 
-From the repository root, review the native uncloud deployment plan when prompted.
+Review the native uncloud deployment plan when prompted.
 
 ```sh
 pk -c lab perseus bootstrap first cluster.example.com
@@ -83,7 +83,7 @@ pk -c lab perseus protect 3d.cluster.example.com
 pk -c lab perseus admin grant admin@example.com 3d.cluster.example.com
 ```
 
-Sign in at `https://iam.cluster.example.com` and check the grant. Registration does not publish an application or change DNS. **Only deploy this template after verifying the global gate on every ingress machine.** It contains no local IAM check. To deploy the [Solidcraft route](../deploy/v1/solidcraft.yaml), set `PK_SOLIDCRAFT_IMAGE` to the verified image reference including its SHA-256 digest. Check the existing service for mounts and custom settings before using this stateless template. It targets the uncloud service named `solidcraft`.
+Sign in at `https://iam.cluster.example.com` and check the grant. Registration does not publish an application or change DNS. **Only deploy this template after verifying the global gate on every ingress machine.** It contains no local IAM check. From the repository root, to deploy the [Solidcraft route](../deploy/v1/solidcraft.yaml), set `PK_SOLIDCRAFT_IMAGE` to the verified image reference including its SHA-256 digest. Check the existing service for mounts and custom settings before using this stateless template. It targets the uncloud service named `solidcraft`.
 
 ```sh
 export PK_SOLIDCRAFT_HOST=3d.cluster.example.com PK_MACHINE=first
