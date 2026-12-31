@@ -168,6 +168,7 @@ export async function administer([cmd, arg, ...rest], readPassword) {
       .run(hash, user()).changes === 1,
     'Missing password account',
   );
+  db.prepare('DELETE FROM passkey WHERE userId=?').run(user());
   db.prepare('DELETE FROM session WHERE userId=?').run(user());
   db.prepare('DELETE FROM attempts WHERE email=?').run(email);
   db.exec('COMMIT');

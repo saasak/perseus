@@ -41,6 +41,8 @@ Use `pk perseus` or its alias `pk proseus` for local commands. Other arguments g
 
 See the [CLI contract](docs/CLI.md) and [implementation plan](docs/PLAN.md).
 
+See [global IAM](docs/IAM.md#global-iam) for passkeys, replicated storage and `pk perseus latency`.
+
 ## Back up IAM
 
 Run `pk perseus backup iam.pk` to save a private, unencrypted snapshot on your computer. Keep it on encrypted storage. See [backup and restore](docs/IAM.md#back-up-and-restore-iam).

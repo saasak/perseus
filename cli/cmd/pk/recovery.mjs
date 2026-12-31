@@ -5,13 +5,15 @@ import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 process.umask(0o077);
-const { PK_DATABASE: file, ORIGIN: origin } = process.env;
+const { ORIGIN: origin } = process.env;
+let file = process.env.PK_DATABASE;
 const [, action, confirm] = process.argv;
 const prefix = 'PK-IAM-1 ';
 const durable = [
   'settings',
   'user',
   'account',
+  'passkey',
   'suspended',
   'policies',
   'domains',
@@ -71,9 +73,12 @@ async function snapshot(path, requireMaster) {
     // Remove those records from the copy, including residual bytes in free pages.
     copy.exec('PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; BEGIN');
     for (const table of ephemeral) copy.exec(`DELETE FROM "${table}"`);
-    copy.exec(`DELETE FROM settings WHERE key IN ('secret','bootstrapEmail');
+    copy.exec(`DELETE FROM settings WHERE key IN ('secret','bootstrapEmail','issuer');
       COMMIT; VACUUM`);
-    check(copy.prepare('PRAGMA integrity_check').get().integrity_check === 'ok', 'Invalid snapshot');
+    check(
+      copy.prepare('PRAGMA integrity_check').get().integrity_check === 'ok',
+      'Invalid snapshot',
+    );
   } finally {
     copy.close();
   }
@@ -121,10 +126,18 @@ async function restore(path, temp) {
         )
         .all();
     const current = schema('main');
+    const saved = schema('saved');
+    // Legacy backups have no WebAuthn credentials. Never preserve credentials
+    // belonging to the previous account set when replacing users.
+    const legacy = !saved.some(({ name }) => name === 'passkey');
+    const expected = legacy ? current.filter(({ name }) => name !== 'passkey') : current;
     check(
-      current.length === durable.length + ephemeral.length &&
+      current.length ===
+        durable.length +
+          ephemeral.length -
+          Number(!current.some(({ name }) => name === 'passkey')) &&
         current.every(({ name }) => durable.includes(name) || ephemeral.includes(name)) &&
-        JSON.stringify(current) === JSON.stringify(schema('saved')),
+        JSON.stringify(expected) === JSON.stringify(saved),
       'Incompatible IAM schema',
     );
     validate(db, 'saved', true);
@@ -145,7 +158,10 @@ async function restore(path, temp) {
 
     // A separate reader sees the last committed state while our write lock
     // excludes competing writers. Keep the rescue copy even if commit fails.
-    const before = join(dirname(file), 'pre-restore-' + randomUUID() + '.pk');
+    const before = join(
+      process.env.PK_STATE_SOCKET ? '/data' : dirname(file),
+      'pre-restore-' + randomUUID() + '.pk',
+    );
     const previous = join(temp, 'before.sqlite');
     const header = await snapshot(previous, false);
     await pipeline(
@@ -157,17 +173,19 @@ async function restore(path, temp) {
     );
     console.error('Pre-restore snapshot saved to ' + before);
     for (const table of [...ephemeral, ...durable.toReversed()]) {
+      if (table === 'passkey' && !current.some(({ name }) => name === 'passkey')) continue;
       if (table === 'settings') db.exec("DELETE FROM main.settings WHERE key <> 'secret'");
       else db.exec(`DELETE FROM main."${table}"`);
     }
     // Keep the destination signing secret used by the running IAM process.
     for (const table of durable) {
-      const filter = table === 'settings' ? " WHERE key NOT IN ('secret','bootstrapEmail')" : '';
+      if (table === 'passkey' && legacy) continue;
+      const filter =
+        table === 'settings' ? " WHERE key NOT IN ('secret','bootstrapEmail','issuer')" : '';
       db.exec(`INSERT INTO main."${table}" SELECT * FROM saved."${table}"${filter}`);
     }
     validate(db, 'main', true);
     db.exec('COMMIT');
-    console.log(origin);
   } finally {
     db.close();
   } // Closing rolls back any uncommitted changes.
@@ -187,7 +205,20 @@ async function run() {
     rmSync(temp, { recursive: true, force: true });
   }
 }
-run().catch((error) => {
+async function recover() {
+  if (process.env.PK_STATE_SOCKET) {
+    const { withState } = await import('./src/lib/server/cluster.js');
+    const dir = mkdtempSync('/dev/shm/pk-recovery-');
+    file = join(dir, 'state.sqlite');
+    try {
+      await withState(run, { initialize: action === 'restore', file });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  } else await run();
+  if (action === 'restore') console.log(origin);
+}
+recover().catch((error) => {
   console.error(error.message);
   process.exitCode = 1;
 });

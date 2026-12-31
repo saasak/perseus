@@ -1,6 +1,6 @@
 FROM --platform=$BUILDPLATFORM caddy:2.11.9-builder@sha256:409a9e515de42fb07fda78ac23b0c37f75d6a039858c399cad3de5c1c97eeeeb AS builder
 WORKDIR /build
-COPY go.mod go.sum global.patch prepare.sh main.go ./
+COPY go.mod go.sum global.patch forwardauth.patch confirm.go.inc prepare.sh main.go verify.go state.go latency.go ./
 ARG TARGETOS TARGETARCH
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     sh prepare.sh && \

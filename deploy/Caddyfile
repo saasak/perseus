@@ -1,7 +1,7 @@
 iam.perseus.test {
   tls internal
   header Content-Security-Policy "frame-ancestors 'none'; base-uri 'none'"
-  @public path / /login /logout /manage /_app/*
+  @public path / /login /logout /passkey /manage /_app/*
   handle @public {
     reverse_proxy iam:3000
   }

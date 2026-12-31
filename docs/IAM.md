@@ -1,6 +1,6 @@
 # Cluster IAM and protected demo
 
-IAM uses a single SQLite database without automatic failover. The local demo uses a separate Compose project. The cluster bundle publishes only IAM.
+The original deployment pins SQLite to one machine. Global IAM runs one instance per machine and persists JSON in Uncloud through Caddy. Existing deployments keep their storage mode on upgrade. The local demo uses a separate Compose project. The cluster bundle publishes only IAM.
 
 ## Local verification
 
@@ -12,11 +12,31 @@ make check
 make check-ingress
 ```
 
-The first suite starts the built SvelteKit handler against a temporary database and exercises the CLI with a simulated cluster. The ingress suite binds Caddy to loopback ports 8443 and 8083, trusts its temporary CA only for test requests and exercises a complete login over HTTPS. It recreates IAM against the same volume, checks revocation and stops IAM to verify denial during an outage. It removes its own randomly named Compose project and test volumes.
+The first suite starts the built SvelteKit handler against a temporary database and exercises the CLI with a simulated cluster. The ingress suite binds Caddy to loopback ports 8443 and 8083, trusts its temporary CA only for test requests and exercises a complete login over HTTPS. It exercises two IAM replicas against a shared test storage directory, cross-replica backup and restore, revocation, cached access during an outage and denial after expiry. It does not simulate a Corrosion partition. It removes its own randomly named Compose project and test volumes.
+
+## Global IAM
+
+Use matching images built from this checkout. For a new cluster, supply both immutable image references after the usual init arguments.
+
+```sh
+pk -c lab perseus init root@server first lab.example.com --global \
+  --caddy-image "$CADDY_IMAGE" --iam-image "$IAM_IMAGE"
+pk -c lab perseus latency
+```
+
+The second command reports the last 1,024 decisions in each category per Caddy process. Timing starts inside the gate and stops before the downstream app. Fallback includes the internal HTTP round trip to IAM. A dash means no samples.
+
+- Sign in with your bootstrap password. Under **My apps**, choose **Add passkey** and save it in Bitwarden or another WebAuthn provider. Sign out and choose **Sign in with a passkey**. Keep the IAM hostname stable. SSH password reset also removes the operator’s passkeys.
+- The [global manifest](../cli/cmd/pk/global.yaml) mounts only the private state socket directory. Reserve group 65532 for IAM. Every IAM machine needs Perseus Caddy and the Uncloud API socket on the same host. Existing file-based TLS storage stays in place when upgrading Caddy by image alone.
+- Caddy holds the Uncloud lease during a state transaction. IAM materializes the JSON in memory using SQLite for Better Auth and SQL constraints. The 2 MiB state limit suits small clusters. Treat Caddy storage and the socket as secrets. State includes password hashes, signing keys and sessions. Backups exclude signing keys and sessions.
+- Reads and changes require a majority of machines to agree on the state. A two-machine cluster needs both for fresh decisions. An interrupted write can still propagate, so check the result before retrying. Avoid simultaneous membership changes. Keep clocks synchronized.
+- The gate refreshes every five seconds. Each signed policy expires 30 seconds after issuance. A stale read cannot extend that deadline. New protection, logout and revocation can take up to that long to reach a node. Existing streams stay open. Keep sensitive new routes offline until protection is verified.
+- An existing replicated service cannot switch mode in place. Back up IAM, preserve the old volume, pause administration and upgrade Caddy first. Restore the backup into the new state via the private socket and verify policies before replacing the old service with the global manifest. Use the same origin. Keep traffic closed during cutover. Roll back with the old manifest and original volume only after accounting for changes since migration. Never bootstrap an empty replacement over a lost cluster.
+- Global restore stages a temporary database in shared memory. Its pre-restore copy in the container’s /data directory is temporary. Keep an off-machine backup. Global upgrades create a private backup in the current directory.
 
 ## Global ingress and new clusters
 
-The [image source](../deploy/caddy/) pins Caddy 2.11.9, uncloud storage and Cloudflare DNS. A small Caddyfile adapter patch prepends the named route selected by `perseus_iam` to each HTTP server after site sorting. The [global configuration](../deploy/caddy/global.Caddyfile) sends requests to IAM before generated ports and custom sites. A missing named route rejects the configuration. Review the patch and rerun the HTTP and HTTPS tests whenever Caddy changes.
+The [image source](../deploy/caddy/) pins Caddy 2.11.9, uncloud storage and Cloudflare DNS. A small Caddyfile adapter patch prepends the named route selected by `perseus_iam` to each HTTP server after site sorting. The [global configuration](../deploy/caddy/global.Caddyfile) checks policy before generated ports and custom sites. A missing named route rejects the configuration. Review the patch and rerun the HTTP and HTTPS tests whenever Caddy changes.
 
 The Docker build uses the checked-in Go dependency graph. Its preparation script patches disposable copies of Caddy and uncloud. Only the Unix socket connector is needed for storage. Omitting SSH and TCP keeps the machine daemon and registry out of the proxy. To audit the actual build, copy `deploy/caddy` to a temporary directory, run `sh prepare.sh` there and use `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 govulncheck .`. Keep both upstream module checksums in `go.sum` when refreshing dependencies.
 
@@ -102,7 +122,7 @@ From a computer with SSH access to the cluster, choose a new local filename.
 pk -c lab perseus backup lab-iam.pk
 ```
 
-This saves a consistent SQLite snapshot on the computer running `pk`. It includes operators, password hashes, grants, policies and listings. New exports and pre-restore copies exclude the signing secret and temporary login data. Older exports may contain both. Use an up-to-date CLI to restore either format. Back up application data, DNS and Caddy separately. The file is owner-only and **unencrypted**. Store it on an encrypted disk. The checksum detects damage but cannot prove who made the file. Restore only trusted backups.
+This saves a consistent SQLite snapshot on the computer running `pk`. It includes operators, password hashes, public passkey credentials, grants, policies and listings. New exports and pre-restore copies exclude the signing secret and temporary login data. Older exports may contain both. Use an up-to-date CLI to restore either format. Back up application data, DNS and Caddy separately. The file is owner-only and **unencrypted**. Store it on an encrypted disk. The checksum detects damage but cannot prove who made the file. Restore only trusted backups.
 
 ### Restore a snapshot
 
@@ -162,12 +182,12 @@ pk perseus admin resume operator@example.com
 
 ## Service access
 
-With global ingress installed, every application request goes through `/verify`. A valid unregistered hostname is Allowed by default. Caddy still needs a matching site to serve an app. Register every hostname and alias that should be protected. IAM does no service discovery.
+With global ingress installed, Caddy checks every application request and delegates cache misses to `/verify`. A valid unregistered hostname is Allowed by default. Caddy still needs a matching site to serve an app. Register every hostname and alias that should be protected. IAM does no service discovery.
 
 - **Allowed** is the default for new registrations. Anyone can reach the app without an IAM login. The app can still enforce its own login.
 - **Protected** requires a session and service grant. Services registered before this upgrade remain Protected.
 
-Change the policy under **Services** on the selected service’s page or use the CLI. The setting affects all domains immediately and leaves grants intact. No Caddy reload is needed. If IAM is unavailable both modes fail closed. No URL bypasses are configured.
+Change the policy under **Services** on the selected service’s page or use the CLI. The setting covers every alias and leaves grants intact. No Caddy reload is needed. Both modes fail closed when the cache expires and IAM is unavailable. No URL bypasses are configured.
 
 ```sh
 pk -c lab perseus protect reports.cluster.example.com
@@ -190,10 +210,10 @@ If the group is Allowed, protect it first. You can also add aliases under **Serv
 ## Access contract
 
 - Only the IAM page, login, logout, management endpoint and static assets are public on the IAM hostname. Better Auth runs server-side. Public sign-up is disabled. Management checks both the exact Origin and live master session. Protected apps require explicit service grants, including for the master.
-- The global gate strips incoming identity headers and supplies the request hostname for Caddy's internal `GET /verify`. Allowed requests return 204 without an identity. Protected requests return 204 with `X-Perseus-Operator` after authentication and a grant check. Missing grants return 403. Legacy per-site checks reject unregistered hosts. The global gate preserves native app credentials and removes IAM access and proof cookies before proxying. Unauthenticated non-browser requests to protected services return 401. Authentication failures and IAM outages never reach the protected handler.
-- HTML GETs start a five-minute login challenge. An opaque, single-use callback code is bound to the host, a browser proof cookie and the IAM session. Successful callbacks return to the service root. IAM and service cookies are host-only, Secure, HttpOnly and SameSite=Lax. The eight-hour session is checked in SQLite on every service request. Logout, reset and revocation affect the next request. Already-open streams are not terminated.
+- The global gate strips incoming identity headers and supplies the request hostname for Caddy's internal `GET /verify`. Allowed requests return 204 without an identity. Protected requests return 204 with `X-Perseus-Operator` after authentication and a grant check. Missing grants return 403. Legacy per-site checks reject unregistered hosts. The global gate preserves native app credentials and removes IAM access and proof cookies before proxying. Unauthenticated non-browser requests to protected services return 401. Failed checks never reach the protected handler.
+- HTML GETs start a five-minute login challenge. An opaque, single-use callback code is bound to the host, a browser proof cookie and the IAM session. Successful callbacks return to the service root. IAM and service cookies are host-only, Secure, HttpOnly and SameSite=Lax. The eight-hour session issues a host-bound five-minute signed proof. Later requests can use its handle while the signed snapshot confirms that it is still active. Caddy checks the grant and session on each request. Already-open streams are not terminated.
 - Keep IAM's internal endpoint and downstream listeners inaccessible to untrusted clients. Never accept identity headers from direct connections. Do not log callback queries or credentials. A downstream app still needs its own CSRF defenses, identity integration and permissions.
-- SQLite contains the authentication secret and password hashes. Protect the volume as a secret. The session lookup and recovery command depend on the pinned Better Auth schema. Run the integration suites before upgrades.
+- In pinned mode SQLite contains the authentication secret and password hashes. Protect the volume as a secret. The session lookup and recovery command depend on the pinned Better Auth schema. Run the integration suites before upgrades.
 
 See [Better Auth SQLite](https://www.better-auth.com/docs/adapters/sqlite), [Caddy forward_auth](https://caddyserver.com/docs/caddyfile/directives/forward_auth) and [uncloud custom ingress](https://uncloud.run/docs/concepts/ingress/publishing-services/).
 

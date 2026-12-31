@@ -97,6 +97,19 @@ test('bootstrap, browser exchange, isolation, revocation and recovery', async (t
   assert.equal(signed.status, 303);
   assert.match(signed.headers.get('set-cookie'), /__Host-perseus.*Secure/i);
   const iam = cookie(signed);
+  const passkey = (action, cookie = '', from = origin) =>
+    request(
+      '/passkey',
+      { origin: from, cookie, 'content-type': 'application/json' },
+      JSON.stringify({ action }),
+    );
+  assert.equal((await passkey('register')).status, 401);
+  assert.equal((await passkey('register', iam, 'https://evil.test')).status, 403);
+  assert.equal((await passkey('signup', iam)).status, 400);
+  const passkeyOptions = await (await passkey('register', iam)).json();
+  assert.equal(passkeyOptions.rp.id, 'iam.perseus.test');
+  assert.equal(passkeyOptions.authenticatorSelection.userVerification, 'required');
+  assert.equal((await (await passkey('login')).json()).userVerification, 'required');
   const resume = (path) => request(path, { cookie: iam });
   assert.equal((await resume(prompt)).status, 403);
   const manage = (cookie, action, fields) =>

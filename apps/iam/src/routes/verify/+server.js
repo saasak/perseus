@@ -1,3 +1,4 @@
+import { issueAccess } from '#lib/server/issuer.js';
 import { isIP } from 'node:net';
 import { store, digest, random, validHost } from '#lib/server/store.js';
 
@@ -14,7 +15,8 @@ const cookie = (key, value, age) =>
   '__Host-pk-' + key + '=' + value + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + age;
 
 export async function GET({ request, cookies }) {
-  const { db, origin, policy, allowed } = await store();
+  const app = await store();
+  const { db, origin, policy, allowed } = app;
   const host = request.headers.get('x-pk-host')?.toLowerCase().replace(/\.$/, '');
   const globalIngress = request.headers.get('x-pk-ingress') === 'global';
   // uncloud probes each machine by IP before adding it to DNS.
@@ -26,6 +28,7 @@ export async function GET({ request, cookies }) {
   )
     return reply(204);
   if (!validHost(host)) return reply(403);
+  if (!app.setting('master')) return reply(503);
   const mode = policy(host);
   // Only the global gate runs before Caddy has selected an application.
   // Caddy still determines whether the hostname has a route.
@@ -49,14 +52,14 @@ export async function GET({ request, cookies }) {
     if (!code || !proof) return reply(403);
     const ticket = db
       .prepare(
-        `SELECT c.id,t.sid,s.userId FROM tickets t
+        `SELECT c.id,t.sid,s.userId,s.expiresAt FROM tickets t
       JOIN challenges c ON c.id=t.challenge JOIN session s ON s.id=t.sid
       WHERE t.code=? AND c.proof=? AND c.host=? AND c.expires>? AND s.expiresAt>?`,
       )
       .get(digest(code), digest(proof), host, now, new Date(now).toISOString());
     if (!ticket || !allowed(ticket.userId, host)) return reply(403);
     if (!db.prepare('DELETE FROM challenges WHERE id=?').run(ticket.id).changes) return reply(403);
-    const token = random();
+    const token = issueAccess(app, host, ticket);
     db.prepare('INSERT INTO access VALUES (?,?,?)').run(digest(token), host, ticket.sid);
     return reply(303, { location: '/', 'set-cookie': cookie('access', token, 28800) });
   }

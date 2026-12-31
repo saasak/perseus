@@ -74,18 +74,20 @@ func run(raw []string) error {
   pk perseus doctor    Locate or install uc and check compatibility
   pk perseus init USER@HOST MACHINE BASE_DOMAIN [--caddy-image IMAGE@sha256:DIGEST]    Create a cluster and prompt for the first operator
   pk perseus bootstrap MACHINE BASE_DOMAIN [--caddy-image IMAGE@sha256:DIGEST]    Deploy IAM and optionally global ingress
+  Global init/bootstrap options: --global --caddy-image IMAGE@sha256:DIGEST --iam-image IMAGE@sha256:DIGEST
   pk perseus backup FILE    Save a private IAM snapshot locally
   pk perseus restore FILE --confirm IAM_HOST    Replace IAM data and sign everyone out
   pk perseus upgrade [iam|caddy] [--check]    Check or install stable images
   pk perseus protect HOST|SERVICE [--service ID]    Require sign-in and a grant
   pk perseus allow HOST|SERVICE      Allow anonymous access
+  pk perseus latency    Show Caddy gate latency by container and request path
   pk perseus apps    List registered apps
   pk perseus admin listing SERVICE show|hide NAME    Edit launcher entry
   pk perseus admin bootstrap|add|reset EMAIL    Prompt for a password or read stdin
   pk perseus admin COMMAND ARGS...    Manage IAM over uc exec
   pk [arguments...]    Run uc unchanged`)
 			return nil
-		case len(args) == 2 && (args[1] == "doctor" || args[1] == "apps"):
+		case len(args) == 2 && (args[1] == "doctor" || args[1] == "apps" || args[1] == "latency"):
 		case args[1] == "backup", args[1] == "restore", args[1] == "upgrade",
 			args[1] == "init", args[1] == "bootstrap", args[1] == "admin",
 			args[1] == "protect", args[1] == "allow":

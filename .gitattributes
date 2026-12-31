@@ -1,0 +1,1 @@
+deploy/caddy/*.patch whitespace=-space-before-tab,-blank-at-eol

@@ -20,6 +20,9 @@ const defaultCaddyImage = "ghcr.io/saasak/perseus-caddy@sha256:d0642b9c5d35bf48a
 //go:embed global.Caddyfile
 var globalCaddyfile []byte
 
+//go:embed global.yaml
+var globalIAM []byte
+
 var imagePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.:/_-]*@sha256:[0-9a-f]{64}$`)
 
 const volume = "perseus-iam-data"
@@ -28,6 +31,9 @@ var namePattern = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 var domainPattern = regexp.MustCompile("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]{2,63}$")
 
 func cluster(path string, base, args []string) error {
+	if args[0] == "latency" {
+		return (upgrader{path, base}).latency()
+	}
 	if args[0] == "backup" || args[0] == "restore" {
 		return (upgrader{path, base}).recovery(args)
 	}
@@ -86,7 +92,15 @@ func cluster(path string, base, args []string) error {
 			return errors.New("use -c NAME to select the new cluster context")
 		}
 	}
-	if fresh && len(args) == 3 {
+	var iamImage string
+	manifest := iamManifest
+	if len(args) == 8 && args[3] == "--global" && args[4] == "--caddy-image" && args[6] == "--iam-image" {
+		image, iamImage, args = args[5], args[7], args[:3]
+		if !imagePattern.MatchString(image) || !imagePattern.MatchString(iamImage) {
+			return errors.New("pin both global images by SHA-256 digest")
+		}
+		manifest = globalIAM
+	} else if fresh && len(args) == 3 {
 		image = defaultCaddyImage
 	} else if len(args) == 5 && args[3] == "--caddy-image" {
 		image, args = args[4], args[:3]
@@ -105,7 +119,7 @@ func cluster(path string, base, args []string) error {
 	defer os.RemoveAll(dir)
 	bundle := filepath.Join(dir, "compose.yaml")
 	globalConfig := filepath.Join(dir, "global.Caddyfile")
-	if err := os.WriteFile(bundle, iamManifest, 0600); err != nil {
+	if err := os.WriteFile(bundle, manifest, 0600); err != nil {
 		return err
 	}
 	if image != "" {
@@ -142,21 +156,32 @@ func cluster(path string, base, args []string) error {
 	if !slices.ContainsFunc(machines, func(m struct{ Name, State string }) bool { return m.Name == machine && m.State == "Up" }) {
 		return errors.New("selected machine is missing or unavailable")
 	}
-	// A missing disk may mean data loss. Creation is a separate first-run action.
-	names, err := command("volume", "ls", "-q", "--machine", machine).Output()
-	if err != nil {
-		return fmt.Errorf("inspect IAM volume: %w", err)
-	}
-	if !slices.Contains(strings.Fields(string(names)), volume) {
-		if !fresh {
-			return fmt.Errorf("missing %s on %s. Verify storage before creating a new volume", volume, machine)
+	if iamImage != "" {
+		// Caddy owns the scoped storage socket. Bootstrap never initializes
+		// missing state by serving requests from a fresh database.
+		if err := interactive("caddy", "deploy", "--image", image, "--caddyfile", globalConfig); err != nil {
+			return fmt.Errorf("global Caddy: %w", err)
 		}
-		if err := interactive("volume", "create", volume, "--machine", machine); err != nil {
-			return fmt.Errorf("create IAM volume: %w", err)
+	} else {
+		// A missing disk may mean data loss. Creation is a separate first-run action.
+		names, err := command("volume", "ls", "-q", "--machine", machine).Output()
+		if err != nil {
+			return fmt.Errorf("inspect IAM volume: %w", err)
+		}
+		if !slices.Contains(strings.Fields(string(names)), volume) {
+			if !fresh {
+				return fmt.Errorf("missing %s on %s. Verify storage before creating a new volume", volume, machine)
+			}
+			if err := interactive("volume", "create", volume, "--machine", machine); err != nil {
+				return fmt.Errorf("create IAM volume: %w", err)
+			}
 		}
 	}
 	deploy := command("deploy", "-f", bundle, "perseus-iam")
 	deploy.Env = append(os.Environ(), "PK_MACHINE="+machine, "PK_DOMAIN="+domain, "UNCLOUD_AUTO_CONFIRM=false")
+	if iamImage != "" {
+		deploy.Env = append(deploy.Env, "PK_IAM_IMAGE="+iamImage)
+	}
 	deploy.Stdin, deploy.Stdout = os.Stdin, os.Stdout
 	if err := deploy.Run(); err != nil {
 		return fmt.Errorf("deploy IAM: %w", err)
@@ -164,10 +189,14 @@ func cluster(path string, base, args []string) error {
 	if err := command("exec", "-T", "perseus-iam", "node", "health.js").Run(); err != nil {
 		return fmt.Errorf("IAM health check failed: %w", err)
 	}
-	if image != "" {
+	if image != "" && iamImage == "" {
 		if err := interactive("caddy", "deploy", "--image", image, "--caddyfile", globalConfig); err != nil {
 			return fmt.Errorf("IAM healthy but global ingress deployment failed: %w", err)
 		}
+	}
+	if iamImage != "" && !fresh {
+		fmt.Println("Global IAM deployed. Restore the original backup before allowing traffic on a migrated cluster.")
+		return nil
 	}
 	if fresh && terminal() {
 		if err := firstOperator(upgrader{path, base}, domain); err != nil {

@@ -1,5 +1,7 @@
+import { transaction, hydrate } from './cluster.js';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, createHash } from 'node:crypto';
+import { passkey } from '@better-auth/passkey';
 import { betterAuth } from 'better-auth';
 import { getMigrations } from 'better-auth/db/migration';
 
@@ -12,11 +14,16 @@ export const validHost = (host) =>
 
 let ready;
 export function store() {
-  return (ready ??= open());
+  if (process.env.PK_STATE_SOCKET) {
+    const app = transaction.getStore();
+    if (!app) throw Error('Missing IAM transaction');
+    return app;
+  }
+  return (ready ??= open(process.env.PK_DATABASE));
 }
 
-async function open() {
-  const { ORIGIN, PK_DATABASE } = process.env;
+export async function open(PK_DATABASE, state) {
+  const { ORIGIN } = process.env;
   const url = new URL(ORIGIN);
   if (!PK_DATABASE || !validHost(url.hostname) || ORIGIN !== 'https://' + url.hostname)
     throw Error('Set PK_DATABASE and an HTTPS ORIGIN');
@@ -32,8 +39,16 @@ async function open() {
   if (setting('origin') !== ORIGIN) throw Error('Database belongs to a different IAM origin');
   const options = {
     database: db,
+    plugins: [
+      passkey({
+        rpName: 'Perseus Kluster',
+        rpID: url.hostname,
+        origin: ORIGIN,
+        authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+      }),
+    ],
     baseURL: ORIGIN,
-    secret: setting('secret'),
+    secret: state?.tables.settings.find((row) => row.key === 'secret')?.value ?? setting('secret'),
     emailAndPassword: { enabled: true, minPasswordLength: 12, autoSignIn: false },
     session: { expiresIn: 28800, disableSessionRefresh: true },
     // Supply our own __Host- prefix. Better Auth otherwise prepends __Secure-.
@@ -79,9 +94,16 @@ async function open() {
       BEGIN DELETE FROM session WHERE id=NEW.id; END;
     CREATE TABLE IF NOT EXISTS attempts (email TEXT PRIMARY KEY, count INTEGER, until INTEGER);
   `);
+  if (state) {
+    hydrate(db, state);
+    if (setting('origin') !== ORIGIN || !setting('master') || !setting('secret'))
+      throw Error('Invalid IAM state');
+  }
   const auth = betterAuth(options);
   // Reuse compiled statements. SQLite sees CLI commits on the next read.
-  const lookup = db.prepare('SELECT mode FROM domains LEFT JOIN policies USING(service) WHERE host=?');
+  const lookup = db.prepare(
+    'SELECT mode FROM domains LEFT JOIN policies USING(service) WHERE host=?',
+  );
   const policy = (host) => lookup.get(host)?.mode;
   const grant = db.prepare(
     'SELECT 1 FROM grants JOIN domains USING(service) WHERE operator=? AND host=?',

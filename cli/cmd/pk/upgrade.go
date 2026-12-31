@@ -22,7 +22,12 @@ var iamManifest []byte
 
 const registry = "ghcr.io/saasak/perseus-"
 
+// Last pre-global stable images. Keep these independent of new install pins.
+const legacyIAM = registry + "iam@sha256:db6e4efa1cbe2679f7f51424b5d53e1412625a1ef07c9e1d324468ed4de56290"
+const legacyCaddy = registry + "caddy@sha256:d0642b9c5d35bf48a7530ad919636a790cf64d6413ce047015af13b4e36a30f2"
+
 type installation struct {
+	global         bool
 	image, machine string
 	ids            []string
 }
@@ -49,10 +54,14 @@ var oldLocal = regexp.MustCompile(`^v1/perseus-iam:[A-Za-z0-9_.-]+$`)
 
 func parseInstallation(component string, raw string) (installation, error) {
 	var current installation
+	seen := map[string]bool{}
 	table := false
 	for _, line := range strings.Split(raw, "\n") {
 		fields := strings.Fields(line)
 		if !table {
+			if len(fields) == 2 && fields[0] == "Mode:" {
+				current.global = fields[1] == "global"
+			}
 			table = strings.Join(fields, " ") == "CONTAINER ID IMAGE CREATED STATUS IP ADDRESS MACHINE"
 			continue
 		}
@@ -68,10 +77,12 @@ func parseInstallation(component string, raw string) (installation, error) {
 		if !published && !local {
 			return current, fmt.Errorf("cannot safely upgrade unmanaged %s image %q", component, image)
 		}
-		if len(current.ids) > 0 && (component == "iam" || current.image != image) {
-			return current, errors.New("mixed images or multiple IAM replicas, inspect deployment first")
+		if (component == "iam" && len(current.ids) > 0 && !current.global) || slices.Contains(current.ids, fields[0]) || (component == "iam" && seen[fields[len(fields)-1]]) ||
+			(len(current.ids) > 0 && current.image != image) {
+			return current, errors.New("mixed images or ambiguous replicas, inspect deployment first")
 		}
 		current.image, current.machine = image, fields[len(fields)-1]
+		seen[current.machine] = true
 		current.ids = append(current.ids, fields[0])
 	}
 	if len(current.ids) == 0 {
@@ -137,11 +148,11 @@ func (u upgrader) verify(p update, image string) error {
 	if err != nil {
 		return err
 	}
-	if now.image != image || len(now.ids) != len(p.current.ids) {
+	if now.image != image || now.global != p.current.global || len(now.ids) != len(p.current.ids) {
 		return errors.New("unexpected deployed image or replica count")
 	}
 	if p.component == "iam" {
-		if now.machine != p.current.machine {
+		if len(now.ids) == 1 && now.machine != p.current.machine {
 			return errors.New("IAM machine changed")
 		}
 		return u.command("exec", "-T", "perseus-iam", "node", "health.js").Run()
@@ -192,7 +203,7 @@ func hasGlobalGate(raw []byte) bool {
 			if h.Handler == "headers" {
 				continue
 			}
-			ok = h.Handler == "reverse_proxy" && h.Rewrite.Method == "GET" && h.Rewrite.URI == "/verify" && len(h.Upstreams) == 1 && h.Upstreams[0].Dial == "perseus-iam.internal:3000"
+			ok = (h.Handler == "reverse_proxy" || h.Handler == "perseus_verify") && h.Rewrite.Method == "GET" && h.Rewrite.URI == "/verify" && len(h.Upstreams) == 1 && h.Upstreams[0].Dial == "perseus-iam.internal:3000"
 			break
 		}
 		if !ok {
@@ -223,18 +234,28 @@ func (u upgrader) apply(p update) error {
 		if !ok || !domainPattern.MatchString(domain) {
 			return errors.New("invalid IAM origin")
 		}
-		volumes, err := u.command("volume", "ls", "-q", "--machine", p.current.machine).Output()
-		if err != nil || !slices.Contains(strings.Fields(string(volumes)), volume) {
-			return errors.New("cannot verify IAM data volume")
+		if p.current.global {
+			if err := os.WriteFile(manifest, globalIAM, 0600); err != nil {
+				return err
+			}
+			path := "pre-upgrade-" + time.Now().UTC().Format("20060102T150405Z") + ".pk"
+			if err := u.recovery([]string{"backup", path}); err != nil {
+				return fmt.Errorf("global IAM backup: %w", err)
+			}
+		} else {
+			volumes, err := u.command("volume", "ls", "-q", "--machine", p.current.machine).Output()
+			if err != nil || !slices.Contains(strings.Fields(string(volumes)), volume) {
+				return errors.New("cannot verify IAM data volume")
+			}
+			out, err = u.command("exec", "-T", "perseus-iam", "node", "--input-type=module", "-e", backupScript).Output()
+			if err != nil {
+				return fmt.Errorf("IAM backup: %w", err)
+			}
+			if !strings.HasPrefix(strings.TrimSpace(string(out)), "/data/pre-upgrade-") {
+				return errors.New("IAM did not confirm the backup path")
+			}
+			fmt.Printf("Verified IAM backup %s\n", strings.TrimSpace(string(out)))
 		}
-		out, err = u.command("exec", "-T", "perseus-iam", "node", "--input-type=module", "-e", backupScript).Output()
-		if err != nil {
-			return fmt.Errorf("IAM backup: %w", err)
-		}
-		if !strings.HasPrefix(strings.TrimSpace(string(out)), "/data/pre-upgrade-") {
-			return errors.New("IAM did not confirm the backup path")
-		}
-		fmt.Printf("Verified IAM backup %s\n", strings.TrimSpace(string(out)))
 	}
 	deploy := func(image string) error {
 		var cmd *exec.Cmd
@@ -287,6 +308,16 @@ func (u upgrader) run(args []string) error {
 		target, err := release(component)
 		if err != nil {
 			return err
+		}
+		// The legacy stable images have neither the state socket nor global IAM.
+		if component == "iam" && current.global && target == legacyIAM {
+			return errors.New("stable IAM predates global storage, refusing downgrade")
+		}
+		if component == "caddy" && target == legacyCaddy && current.image != target {
+			iam, err := u.inspect("iam")
+			if err != nil || iam.global {
+				return errors.New("stable Caddy predates the IAM storage socket, refusing downgrade")
+			}
 		}
 		if current.image == target {
 			fmt.Println(component, "up to date", target)

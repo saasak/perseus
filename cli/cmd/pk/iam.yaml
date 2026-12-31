@@ -18,7 +18,7 @@ services:
     x-caddy: |
       iam.${PK_DOMAIN} {
         header Content-Security-Policy "frame-ancestors 'none'; base-uri 'none'"
-        @public path / /login /logout /manage /_app/*
+        @public path / /login /logout /passkey /manage /_app/*
         handle @public {
           reverse_proxy {{upstreams 3000}}
         }

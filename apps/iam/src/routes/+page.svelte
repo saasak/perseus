@@ -1,4 +1,5 @@
 <script>
+  import Passkeys from './Passkeys.svelte';
   import Access from './Access.svelte';
   import './dashboard.css';
   let { data } = $props();
@@ -104,6 +105,7 @@
             </p>
           {/each}
         </div>
+        <Passkeys keys={data.keys} />
       {/if}
     </main>
   </div>
@@ -112,6 +114,7 @@
     {@render brand()}
     <h1>Operator sign in</h1>
     {#if data.host}<p>Continue to <strong>{data.host}</strong></p>{/if}
+    <Passkeys />
     <form method="post" action="/login">
       <input type="hidden" name="request" value={data.id ?? ''} />
       <label>Email<input name="email" type="email" autocomplete="username" required /></label>

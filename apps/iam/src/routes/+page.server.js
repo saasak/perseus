@@ -53,6 +53,11 @@ export const load = async ({ request, url }) => {
     item: url.searchParams.get('item'),
     task: url.searchParams.get('task'),
     email: session?.user.email,
+    keys: session
+      ? db
+          .prepare('SELECT id,createdAt FROM passkey WHERE userId=? ORDER BY createdAt')
+          .all(session.user.id)
+      : [],
     host: challenge?.host,
     id,
     failed: url.searchParams.has('failed'),

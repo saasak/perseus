@@ -129,3 +129,16 @@ esac`
 		t.Fatalf("err=%v, changes=%q", err, changes)
 	}
 }
+
+func TestGlobalStateInspection(t *testing.T) {
+	header := "Mode: global\nCONTAINER ID IMAGE CREATED STATUS IP ADDRESS MACHINE\n"
+	row := "0123456789ab v1/perseus-iam:old 1 hour ago Up (healthy) 10.0.0.1 first\n"
+	second := strings.NewReplacer("first", "second", "0123456789ab", "abcdef123456").Replace(row)
+	state, err := parseInstallation("iam", header+row+second)
+	if err != nil || !state.global || len(state.ids) != 2 {
+		t.Fatalf("global replicas: %+v %v", state, err)
+	}
+	if _, err = parseInstallation("iam", strings.Replace(header, "global", "replicated", 1)+row+second); err == nil {
+		t.Fatal("accepted two pinned IAM instances")
+	}
+}

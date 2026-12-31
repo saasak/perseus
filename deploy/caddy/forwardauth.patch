@@ -1,0 +1,23 @@
+--- caddyfile.go
++++ caddyfile.go
+@@ -273,12 +273,19 @@
+ 		return nil, err
+ 	}
+ 
++	// Keep the original forward_auth handler as the fallback on cache misses.
++	handlerName := "reverse_proxy"
++	if len(rpHandler.Upstreams) == 1 && rpHandler.Upstreams[0].Dial == "perseus-iam.internal:3000" &&
++		rpHandler.Rewrite != nil && rpHandler.Rewrite.URI == "/verify" &&
++		rpHandler.Headers.Request.Set.Get("X-Pk-Ingress") == "global" {
++		handlerName = "perseus_verify"
++	}
+ 	// create the final reverse proxy route
+ 	rpRoute := caddyhttp.Route{
+ 		HandlersRaw: []json.RawMessage{caddyconfig.JSONModuleObject(
+ 			rpHandler,
+ 			"handler",
+-			"reverse_proxy",
++			handlerName,
+ 			nil,
+ 		)},
+ 	}

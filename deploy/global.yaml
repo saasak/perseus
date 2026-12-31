@@ -1,0 +1,14 @@
+services:
+  iam:
+    user: "1000:65532"
+    environment:
+      PK_STATE_SOCKET: /state/state.sock
+    volumes:
+      - bridge:/state:ro
+  gateway:
+    environment:
+      PK_TEST_FILE_STORAGE: "1"
+    volumes:
+      - bridge:/run/caddy/perseus
+volumes:
+  bridge:

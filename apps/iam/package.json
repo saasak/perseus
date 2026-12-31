@@ -9,6 +9,8 @@
     "test": "npm run build && node --test test/*.test.js"
   },
   "dependencies": {
+    "@better-auth/passkey": "1.7.32",
+    "@simplewebauthn/browser": "13.3.0",
     "better-auth": "1.7.32"
   },
   "devDependencies": {
