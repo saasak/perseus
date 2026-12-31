@@ -27,7 +27,10 @@ func TestBootstrapRecovery(t *testing.T) {
 [ "$1" = --context ] && [ "$2" = lab ] || exit 91
 shift 2
 case "$1" in
- deploy) grep -q 'perseus-iam@sha256:' "$3" || exit 94; echo "deploy -f compose.yaml $4" >> calls ;;
+ deploy) if grep -q 'mode: global' "$3"; then
+    case "$PK_IAM_IMAGE" in ghcr.io/saasak/perseus-iam@sha256:*) ;; *) exit 96 ;; esac
+    grep -q 'PK_STATE_SOCKET' "$3" || exit 97
+  else grep -q 'perseus-iam@sha256:' "$3" || exit 94; fi; echo "deploy -f compose.yaml $4" >> calls ;;
  caddy) grep -q 'forward_auth perseus-iam.internal' "$6" || exit 95; echo "caddy deploy --image $4 --caddyfile global.Caddyfile" >> calls ;;
  *) echo "$*" >> calls ;;
 esac
@@ -90,6 +93,15 @@ esac`
 	if files, err := filepath.Glob(filepath.Join(dir, "perseus-bootstrap-*")); err != nil || len(files) != 0 {
 		t.Fatalf("temporary deployment files remain: %v %v", files, err)
 	}
+	if err := cluster(path, base, []string{"init", "user@host", "alpha", "lab.test", "--global"}); err != nil {
+		t.Fatal(err)
+	}
+	afterGlobal, _ := os.ReadFile("calls")
+	globalCalls := strings.TrimPrefix(string(afterGlobal), string(calls))
+	if strings.Contains(globalCalls, "volume ") || !strings.Contains(globalCalls, "caddy deploy --image "+defaultCaddyImage+" --caddyfile global.Caddyfile\ndeploy -f compose.yaml perseus-iam\nexec -T perseus-iam node health.js") {
+		t.Fatalf("incorrect global bootstrap: %s", globalCalls)
+	}
+	calls = afterGlobal
 	first[5] = "unversioned:latest"
 	if cluster(path, base, first) == nil {
 		t.Fatal("accepted unpinned image")

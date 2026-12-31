@@ -28,11 +28,13 @@ Here, `lab` is the cluster nickname and `lab-01` is its first machine. Replace t
 pk -c lab perseus init ubuntu@203.0.113.10 lab-01 lab.example.com
 ```
 
+For [replicated IAM](IAM.md#global-iam), append `--global` to that command. The default keeps IAM on the first machine.
+
 Review the IAM and Caddy deployment plans. If asked to reset an existing machine, stop and [check the installation](IAM.md#existing-uncloud-cluster).
 
 When `pk` asks for your email, enter the address you’ll use to sign in. Type a password of 12–128 characters twice. This first operator is the administrator.
 
-Sign in at `https://iam.lab.example.com`. An empty **My apps** page is normal.
+Sign in at `https://iam.lab.example.com`. Under **My apps**, choose **Add passkey** to save a passkey in Bitwarden or another provider. You can keep signing in with your password.
 
 If you closed the terminal at the password prompt, finish with `pk -c lab perseus admin bootstrap admin@example.com`. Don’t repeat `init`.
 

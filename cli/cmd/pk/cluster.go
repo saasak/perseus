@@ -14,8 +14,8 @@ import (
 	"syscall"
 )
 
-// Multi-platform release v1.2.1. Keep existing clusters opt-in.
-const defaultCaddyImage = "ghcr.io/saasak/perseus-caddy@sha256:d0642b9c5d35bf48a7530ad919636a790cf64d6413ce047015af13b4e36a30f2"
+// Both installation modes use the same tested multi-platform images.
+const defaultCaddyImage = "ghcr.io/saasak/perseus-caddy@sha256:7668901d39a370844858d577e3abac7725223ce14c8034e5ade1d86bc857ac5c"
 
 //go:embed global.Caddyfile
 var globalCaddyfile []byte
@@ -93,6 +93,10 @@ func cluster(path string, base, args []string) error {
 		}
 	}
 	var iamImage string
+	if len(args) == 4 && args[3] == "--global" {
+		pinned := regexp.MustCompile(regexp.QuoteMeta(registry) + "iam@sha256:[0-9a-f]{64}").FindString(string(iamManifest))
+		args = append(args, "--caddy-image", defaultCaddyImage, "--iam-image", pinned)
+	}
 	manifest := iamManifest
 	if len(args) == 8 && args[3] == "--global" && args[4] == "--caddy-image" && args[6] == "--iam-image" {
 		image, iamImage, args = args[5], args[7], args[:3]

@@ -16,11 +16,10 @@ The first suite starts the built SvelteKit handler against a temporary database 
 
 ## Global IAM
 
-Use matching images built from this checkout. For a new cluster, supply both immutable image references after the usual init arguments.
+Use `--global` for the release’s pinned IAM and Caddy images. To use custom images, append both `--caddy-image` and `--iam-image` with SHA-256 digests.
 
 ```sh
-pk -c lab perseus init root@server first lab.example.com --global \
-  --caddy-image "$CADDY_IMAGE" --iam-image "$IAM_IMAGE"
+pk -c lab perseus init root@server first lab.example.com --global
 pk -c lab perseus latency
 ```
 
@@ -48,7 +47,7 @@ For a **new** cluster only, run
 pk -c lab perseus init root@host first cluster.example.com
 ```
 
-The default is [v1.2.1](https://github.com/orgs/saasak/packages/container/package/perseus-caddy), pinned to `ghcr.io/saasak/perseus-caddy@sha256:d0642b9c5d35bf48a7530ad919636a790cf64d6413ce047015af13b4e36a30f2`. Override it with `--caddy-image IMAGE@sha256:DIGEST` for another verified release.
+The default is [v1.3.1](https://github.com/orgs/saasak/packages/container/package/perseus-caddy), pinned to `ghcr.io/saasak/perseus-caddy@sha256:7668901d39a370844858d577e3abac7725223ce14c8034e5ade1d86bc857ac5c`. Override it with `--caddy-image IMAGE@sha256:DIGEST` for another verified release.
 
 This runs machine init with uncloud 0.22.0, no default Caddy and no DNS reservation. It checks the machine, creates missing IAM storage, deploys and health-checks IAM, then proposes global Caddy deployment. Configure external DNS separately. At a terminal, `init` prompts for the first administrator’s email and password after Caddy deploys. With redirected stdin, create the administrator separately using `admin bootstrap`. After a partial failure inspect the machine and volume and resume with bootstrap. Never repeat init for recovery. Add machines with `pk -c lab machine add root@another-host`. Uncloud reuses the Caddy service specification subject to its placement restrictions.
 

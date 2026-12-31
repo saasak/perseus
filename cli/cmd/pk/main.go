@@ -74,7 +74,7 @@ func run(raw []string) error {
   pk perseus doctor    Locate or install uc and check compatibility
   pk perseus init USER@HOST MACHINE BASE_DOMAIN [--caddy-image IMAGE@sha256:DIGEST]    Create a cluster and prompt for the first operator
   pk perseus bootstrap MACHINE BASE_DOMAIN [--caddy-image IMAGE@sha256:DIGEST]    Deploy IAM and optionally global ingress
-  Global init/bootstrap options: --global --caddy-image IMAGE@sha256:DIGEST --iam-image IMAGE@sha256:DIGEST
+  Global init/bootstrap options: --global [--caddy-image IMAGE@sha256:DIGEST --iam-image IMAGE@sha256:DIGEST]
   pk perseus backup FILE    Save a private IAM snapshot locally
   pk perseus restore FILE --confirm IAM_HOST    Replace IAM data and sign everyone out
   pk perseus upgrade [iam|caddy] [--check]    Check or install stable images
